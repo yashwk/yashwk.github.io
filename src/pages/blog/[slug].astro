@@ -67,23 +67,67 @@ function formatDate(date: Date) {
       </div>
     </header>
 
-    {tocHeadings.length > 2 && (
-      <details class="article-toc">
-        <summary class="article-toc-summary">
-          <span>On this page ({tocHeadings.length})</span>
-          <span class="toc-chevron" aria-hidden="true">+</span>
-        </summary>
-        <ul class="article-toc-list">
+    {tocHeadings.length > 1 && (
+      <nav class="side-toc" aria-label="On this page">
+        <ul class="side-toc-list">
           {tocHeadings.map((h) => (
-            <li class:list={['article-toc-item', `depth-${h.depth}`]}>
-              <a href={`#${h.slug}`}>{h.text}</a>
+            <li class:list={['side-toc-item', `depth-${h.depth}`]}>
+              <a
+                href={`#${h.slug}`}
+                class="side-toc-link"
+                data-toc-target={h.slug}
+                aria-label={h.text}
+              >
+                <span class="side-toc-dot" aria-hidden="true"></span>
+                <span class="side-toc-label">{h.text}</span>
+              </a>
             </li>
           ))}
         </ul>
-      </details>
+      </nav>
     )}
 
     <Content />
+
+    <script>
+      function setupSideToc() {
+        const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('.side-toc-link'));
+        if (!links.length) return;
+
+        const targets = links
+          .map((link) => {
+            const id = link.getAttribute('data-toc-target');
+            const el = id ? document.getElementById(id) : null;
+            return el ? { link, el } : null;
+          })
+          .filter(Boolean) as { link: HTMLAnchorElement; el: HTMLElement }[];
+
+        if (!targets.length) return;
+
+        function updateActive() {
+          const scrollY = window.scrollY + 140;
+          let activeIdx = 0;
+          for (let i = 0; i < targets.length; i++) {
+            if (targets[i].el.offsetTop <= scrollY) {
+              activeIdx = i;
+            }
+          }
+          targets.forEach((t, idx) => {
+            t.link.classList.toggle('active', idx === activeIdx);
+          });
+        }
+
+        const w = window as any;
+        if (w.__sideTocScroll) {
+          window.removeEventListener('scroll', w.__sideTocScroll);
+        }
+        w.__sideTocScroll = updateActive;
+        window.addEventListener('scroll', updateActive, { passive: true });
+        updateActive();
+      }
+
+      document.addEventListener('astro:page-load', setupSideToc);
+    </script>
 
     {(prevPost || nextPost) && (
       <nav class="article-nav-footer" aria-label="Article navigation">
