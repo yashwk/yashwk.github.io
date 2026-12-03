@@ -20,29 +20,33 @@ export async function getStaticPaths() {
 
 const { post, prevPost, nextPost } = Astro.props;
 const { Content, headings, remarkPluginFrontmatter } = await render(post);
-const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const tocHeadings = headings.filter((h) => h.depth === 2);
 
-// Precompute left-opening semicircle positions for the 3-hex side rail fan
-const nToc = tocHeadings.length;
-const arcSpanDeg = nToc <= 4 ? 76 : nToc <= 8 ? 118 : 148;
-const arcRadius = nToc <= 5 ? 164 : nToc <= 9 ? 208 : 254;
+// Semicircle geometry constants (right-opening arc in empty right gutter, 5 rotary slots)
+const slotCount = Math.min(5, tocHeadings.length);
+const arcRadius = 64;
+const arcSpanDeg = slotCount <= 3 ? 84 : 126;
 const halfRad = (arcSpanDeg / 2) * (Math.PI / 180);
 
-const fanItems = tocHeadings.map((h, i) => {
-  const angle = nToc <= 1 ? 0 : -halfRad + (i / (nToc - 1)) * (halfRad * 2);
-  const tx = Math.round(-Math.cos(angle) * arcRadius);
-  const ty = Math.round(Math.sin(angle) * arcRadius);
-  return { ...h, tx, ty, delayMs: i * 16 };
+const svgSize = arcRadius * 2 + 28;
+const svgCx = 14;
+const svgCy = arcRadius + 14;
+const arcStartX = (svgCx + Math.cos(-halfRad) * arcRadius).toFixed(1);
+const arcStartY = (svgCy + Math.sin(-halfRad) * arcRadius).toFixed(1);
+const arcEndX = (svgCx + Math.cos(halfRad) * arcRadius).toFixed(1);
+const arcEndY = (svgCy + Math.sin(halfRad) * arcRadius).toFixed(1);
+
+const slotCoords = Array.from({ length: slotCount }, (_, s) => {
+  const angle = slotCount <= 1 ? 0 : -halfRad + (s / (slotCount - 1)) * (halfRad * 2);
+  return {
+    tx: Math.round(Math.cos(angle) * arcRadius),
+    ty: Math.round(Math.sin(angle) * arcRadius),
+    delayMs: s * 18,
+  };
 });
 
-// SVG arc path centered at (arcRadius + 16, arcRadius + 16) opening leftwards
-const svgSize = arcRadius * 2 + 32;
-const svgCx = arcRadius + 16;
-const svgCy = arcRadius + 16;
-const arcStartX = (svgCx - Math.cos(-halfRad) * arcRadius).toFixed(1);
-const arcStartY = (svgCy + Math.sin(-halfRad) * arcRadius).toFixed(1);
-const arcEndX = (svgCx - Math.cos(halfRad) * arcRadius).toFixed(1);
-const arcEndY = (svgCy + Math.sin(halfRad) * arcRadius).toFixed(1);
+// Keep h2+h3 for the mobile drawer if helpful, or all h2s consistently
+const mobileHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
 
 function formatDate(date: Date) {
   return date.toLocaleDateString('en-US', {
@@ -91,8 +95,19 @@ function formatDate(date: Date) {
 
     {tocHeadings.length > 1 && (
       <>
-        <nav class="side-toc" aria-label="On this page">
-          <div class="side-toc-guard" tabindex="0" aria-label="Article sections">
+        <nav
+          class="side-toc"
+          id="side-toc"
+          aria-label="On this page"
+          data-slot-coords={JSON.stringify(slotCoords)}
+        >
+          <div
+            class="side-toc-guard"
+            id="side-toc-guard"
+            tabindex="0"
+            aria-label="Article sections (hover to expand, scroll wheel to switch topics)"
+            title="Hover for topics · Scroll wheel to switch sections"
+          >
             <svg class="guard-hex g-top" viewBox="0 0 16 18" width="11" height="12" aria-hidden="true">
               <polygon points="8,1 14.5,4.75 14.5,13.25 8,17 1.5,13.25 1.5,4.75" />
             </svg>
@@ -102,6 +117,7 @@ function formatDate(date: Date) {
             <svg class="guard-hex g-bot" viewBox="0 0 16 18" width="11" height="12" aria-hidden="true">
               <polygon points="8,1 14.5,4.75 14.5,13.25 8,17 1.5,13.25 1.5,4.75" />
             </svg>
+            <span class="guard-counter" id="guard-counter">1/{tocHeadings.length}</span>
           </div>
 
           <div class="side-toc-fan" style={`--fan-r: ${arcRadius}px;`}>
@@ -113,27 +129,33 @@ function formatDate(date: Date) {
               aria-hidden="true"
             >
               <path
-                d={`M ${arcStartX} ${arcStartY} A ${arcRadius} ${arcRadius} 0 0 0 ${arcEndX} ${arcEndY}`}
+                d={`M ${arcStartX} ${arcStartY} A ${arcRadius} ${arcRadius} 0 0 1 ${arcEndX} ${arcEndY}`}
                 fill="none"
-                stroke="rgba(118, 177, 244, 0.28)"
+                stroke="rgba(118, 177, 244, 0.32)"
                 stroke-width="1.2"
                 stroke-dasharray="4 4"
               />
             </svg>
 
             <ul class="side-toc-list">
-              {fanItems.map((h) => (
+              {tocHeadings.map((h, idx) => (
                 <li
-                  class:list={['side-toc-item', `depth-${h.depth}`]}
-                  style={`--tx: ${h.tx}px; --ty: ${h.ty}px; --delay: ${h.delayMs}ms;`}
+                  class="side-toc-item"
+                  data-toc-index={idx}
+                  data-in-window={idx < slotCount ? 'true' : 'false'}
+                  style={idx < slotCount
+                    ? `--tx: ${slotCoords[idx].tx}px; --ty: ${slotCoords[idx].ty}px; --delay: ${slotCoords[idx].delayMs}ms;`
+                    : '--tx: 0px; --ty: 0px; --delay: 0ms;'}
                 >
                   <a
                     href={`#${h.slug}`}
                     class="side-toc-link"
                     data-toc-target={h.slug}
+                    data-toc-idx={idx}
+                    title={h.text}
                   >
-                    <span class="side-toc-label">{h.text}</span>
                     <span class="side-toc-dot" aria-hidden="true"></span>
+                    <span class="side-toc-label">{h.text}</span>
                   </a>
                 </li>
               ))}
@@ -144,7 +166,7 @@ function formatDate(date: Date) {
         <div class="mobile-toc" id="mobile-toc">
           <div class="mobile-toc-menu" id="mobile-toc-menu" hidden role="menu" aria-label="Sections">
             <ul class="mobile-toc-list">
-              {tocHeadings.map((h) => (
+              {mobileHeadings.map((h) => (
                 <li class:list={['mobile-toc-item', `depth-${h.depth}`]}>
                   <a href={`#${h.slug}`} class="mobile-toc-link" data-toc-target={h.slug}>
                     <span class="mobile-toc-dot" aria-hidden="true"></span>
@@ -173,39 +195,149 @@ function formatDate(date: Date) {
 
     <script>
       function setupSideToc() {
-        const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-toc-target]'));
-        if (links.length) {
-          const uniqueIds = Array.from(new Set(links.map((l) => l.getAttribute('data-toc-target')).filter(Boolean))) as string[];
-          const targets = uniqueIds
-            .map((id) => {
-              const el = document.getElementById(id);
-              return el ? { id, el } : null;
-            })
-            .filter(Boolean) as { id: string; el: HTMLElement }[];
+        const sideToc = document.getElementById('side-toc');
+        const guard = document.getElementById('side-toc-guard');
+        const counter = document.getElementById('guard-counter');
+        const sideItems = Array.from(document.querySelectorAll<HTMLElement>('.side-toc-item'));
+        const allLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-toc-target]'));
 
-          function updateActive() {
-            if (!targets.length) return;
-            const scrollY = window.scrollY + 140;
-            let activeId = targets[0].id;
-            for (let i = 0; i < targets.length; i++) {
-              if (targets[i].el.offsetTop <= scrollY) {
-                activeId = targets[i].id;
-              }
+        let slotCoords: { tx: number; ty: number; delayMs: number }[] = [];
+        if (sideToc) {
+          try {
+            slotCoords = JSON.parse(sideToc.getAttribute('data-slot-coords') || '[]');
+          } catch {}
+        }
+
+        const sideTargets = sideItems
+          .map((item, idx) => {
+            const link = item.querySelector<HTMLAnchorElement>('[data-toc-target]');
+            const id = link?.getAttribute('data-toc-target');
+            const el = id ? document.getElementById(id) : null;
+            return el ? { idx, id: id!, el } : null;
+          })
+          .filter(Boolean) as { idx: number; id: string; el: HTMLElement }[];
+
+        const allTargets = Array.from(
+          new Set(allLinks.map((l) => l.getAttribute('data-toc-target')).filter(Boolean))
+        )
+          .map((id) => {
+            const el = document.getElementById(id!);
+            return el ? { id: id!, el } : null;
+          })
+          .filter(Boolean) as { id: string; el: HTMLElement }[];
+
+        let activeSideIdx = 0;
+        let ignoreScrollUntil = 0;
+
+        function renderWindow(centerIdx: number) {
+          if (!sideItems.length || !slotCoords.length) return;
+          const total = sideItems.length;
+          const slots = slotCoords.length;
+          const half = Math.floor(slots / 2);
+          const winStart = Math.max(0, Math.min(total - slots, centerIdx - half));
+
+          sideItems.forEach((item, idx) => {
+            const slot = idx - winStart;
+            const inWin = slot >= 0 && slot < slots;
+            item.setAttribute('data-in-window', inWin ? 'true' : 'false');
+            if (inWin) {
+              const c = slotCoords[slot];
+              item.style.setProperty('--tx', `${c.tx}px`);
+              item.style.setProperty('--ty', `${c.ty}px`);
+              item.style.setProperty('--delay', `${c.delayMs}ms`);
             }
-            links.forEach((link) => {
+          });
+
+          if (counter) {
+            counter.textContent = `${centerIdx + 1}/${total}`;
+          }
+        }
+
+        function setActiveByIdx(idx: number) {
+          if (!sideTargets.length) return;
+          const clamped = Math.max(0, Math.min(sideTargets.length - 1, idx));
+          activeSideIdx = clamped;
+          const targetId = sideTargets[clamped].id;
+
+          allLinks.forEach((link) => {
+            link.classList.toggle('active', link.getAttribute('data-toc-target') === targetId);
+          });
+          renderWindow(clamped);
+        }
+
+        function updateActiveFromScroll() {
+          if (Date.now() < ignoreScrollUntil) return;
+          const scrollY = window.scrollY + 140;
+
+          // Update side rail (h2 topics)
+          if (sideTargets.length) {
+            let sIdx = 0;
+            for (let i = 0; i < sideTargets.length; i++) {
+              if (sideTargets[i].el.offsetTop <= scrollY) sIdx = i;
+            }
+            activeSideIdx = sIdx;
+            renderWindow(sIdx);
+          }
+
+          // Update mobile + desktop active link highlights
+          if (allTargets.length) {
+            let activeId = allTargets[0].id;
+            for (let i = 0; i < allTargets.length; i++) {
+              if (allTargets[i].el.offsetTop <= scrollY) activeId = allTargets[i].id;
+            }
+            allLinks.forEach((link) => {
               link.classList.toggle('active', link.getAttribute('data-toc-target') === activeId);
             });
           }
-
-          const w = window as any;
-          if (w.__sideTocScroll) {
-            window.removeEventListener('scroll', w.__sideTocScroll);
-          }
-          w.__sideTocScroll = updateActive;
-          window.addEventListener('scroll', updateActive, { passive: true });
-          updateActive();
         }
 
+        const w = window as any;
+        if (w.__sideTocScroll) {
+          window.removeEventListener('scroll', w.__sideTocScroll);
+        }
+        w.__sideTocScroll = updateActiveFromScroll;
+        window.addEventListener('scroll', updateActiveFromScroll, { passive: true });
+        updateActiveFromScroll();
+
+        // Scroll wheel directly over the 3-hex guard or semicircle rotates & jumps topics
+        if (sideToc && sideTargets.length) {
+          let wheelAccum = 0;
+          let lastStepAt = 0;
+
+          sideToc.addEventListener(
+            'wheel',
+            (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+
+              const now = Date.now();
+              wheelAccum += e.deltaY;
+              if (Math.abs(wheelAccum) < 16 || now - lastStepAt < 85) return;
+
+              const dir = wheelAccum > 0 ? 1 : -1;
+              wheelAccum = 0;
+              lastStepAt = now;
+
+              const nextIdx = Math.max(0, Math.min(sideTargets.length - 1, activeSideIdx + dir));
+              if (nextIdx === activeSideIdx) return;
+
+              ignoreScrollUntil = now + 650;
+              setActiveByIdx(nextIdx);
+              sideTargets[nextIdx].el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+              if (guard) {
+                const cls = dir > 0 ? 'pulse-down' : 'pulse-up';
+                guard.classList.remove('pulse-up', 'pulse-down');
+                void guard.offsetWidth;
+                guard.classList.add(cls);
+                setTimeout(() => guard.classList.remove(cls), 260);
+              }
+            },
+            { passive: false }
+          );
+        }
+
+        // Mobile TOC drawer
         const btn = document.getElementById('mobile-toc-btn');
         const menu = document.getElementById('mobile-toc-menu');
         if (btn && menu) {
@@ -223,7 +355,6 @@ function formatDate(date: Date) {
             a.addEventListener('click', () => setOpen(false));
           });
 
-          const w = window as any;
           if (!w.__mobileTocGlobal) {
             w.__mobileTocGlobal = true;
             document.addEventListener('click', (e) => {
