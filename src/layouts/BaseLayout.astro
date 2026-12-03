@@ -106,7 +106,7 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="theme-color" content="#161b22" />
+    <meta name="theme-color" content="#101215" />
     <link rel="canonical" href={canonicalURL} />
     <link rel="sitemap" href="/sitemap-index.xml" />
     <link rel="alternate" type="application/rss+xml" title="RSS Feed" href="/rss.xml" />
@@ -232,11 +232,23 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
         });
       }
 
+      function setupBgCursorReveal() {
+        const w = window as any;
+        if (w.__bgCursorBound) return;
+        w.__bgCursorBound = true;
+        if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+        document.addEventListener('mousemove', (e) => {
+          document.documentElement.style.setProperty('--cursor-x', `${e.clientX}px`);
+          document.documentElement.style.setProperty('--cursor-y', `${e.clientY}px`);
+        }, { passive: true });
+      }
+
       document.addEventListener('astro:page-load', () => {
         setupCodeCopyButtons();
         setupReadingProgress();
         setupCardSpotlights();
         setupCardClickHandlers();
+        setupBgCursorReveal();
       });
     </script>
   </body>

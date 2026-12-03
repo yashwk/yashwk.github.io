@@ -1,10 +1,6 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { getCollection, render } from 'astro:content';
-import TerminalCockpit from '../../components/TerminalCockpit.astro';
-
-// Master toggle: set to false to completely disable all interactive demos across the site
-const SHOW_INTERACTIVE_DEMOS = true;
 
 export async function getStaticPaths() {
   const allProjects = await getCollection('projects');
@@ -67,23 +63,6 @@ const otherProjects = allProjects.filter((p) => p.id !== project.id);
       </div>
     </div>
   </header>
-
-  {SHOW_INTERACTIVE_DEMOS && project.id === 'strikeengine' && (
-    <details class="project-demo-drawer">
-      <summary class="demo-drawer-summary">
-        <span class="demo-summary-left">
-          <span>⚡ Live Simulation Telemetry Cockpit (<code>strike monitor</code>)</span>
-        </span>
-        <span class="demo-badge">Interactive Demo (Click to Expand)</span>
-      </summary>
-      <div class="demo-drawer-content">
-        <p style="color: var(--text-muted); font-size: 0.88rem; margin-bottom: 0.75rem;">
-          Real-time flight kinematics and guidance telemetry for an 80 km head-on BVR engagement (Astra MK2 vs. Su-30 Flanker):
-        </p>
-        <TerminalCockpit />
-      </div>
-    </details>
-  )}
 
   <article class="prose project-prose">
     <Content />

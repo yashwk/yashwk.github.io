@@ -5,14 +5,22 @@ import { getCollection, render } from 'astro:content';
 
 export async function getStaticPaths() {
   const posts = await getCollection('blog');
-  return posts.map((post) => ({
+  const sorted = posts.sort(
+    (a, b) => b.data.pubDate.getTime() - a.data.pubDate.getTime()
+  );
+  return sorted.map((post, index) => ({
     params: { slug: post.id },
-    props: { post },
+    props: {
+      post,
+      prevPost: index < sorted.length - 1 ? sorted[index + 1] : null,
+      nextPost: index > 0 ? sorted[index - 1] : null,
+    },
   }));
 }
 
-const { post } = Astro.props;
-const { Content, remarkPluginFrontmatter } = await render(post);
+const { post, prevPost, nextPost } = Astro.props;
+const { Content, headings, remarkPluginFrontmatter } = await render(post);
+const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
 
 function formatDate(date: Date) {
   return date.toLocaleDateString('en-US', {
@@ -59,9 +67,43 @@ function formatDate(date: Date) {
       </div>
     </header>
 
+    {tocHeadings.length > 2 && (
+      <details class="article-toc">
+        <summary class="article-toc-summary">
+          <span>On this page ({tocHeadings.length})</span>
+          <span class="toc-chevron" aria-hidden="true">+</span>
+        </summary>
+        <ul class="article-toc-list">
+          {tocHeadings.map((h) => (
+            <li class:list={['article-toc-item', `depth-${h.depth}`]}>
+              <a href={`#${h.slug}`}>{h.text}</a>
+            </li>
+          ))}
+        </ul>
+      </details>
+    )}
+
     <Content />
 
-    <nav class="breadcrumb-nav" style="margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--border);">
+    {(prevPost || nextPost) && (
+      <nav class="article-nav-footer" aria-label="Article navigation">
+        {prevPost ? (
+          <a href={`/blog/${prevPost.id}/`} class="article-nav-card prev">
+            <span class="article-nav-dir">&larr; Older</span>
+            <span class="article-nav-title">{prevPost.data.title}</span>
+          </a>
+        ) : <div />}
+
+        {nextPost ? (
+          <a href={`/blog/${nextPost.id}/`} class="article-nav-card next">
+            <span class="article-nav-dir">Newer &rarr;</span>
+            <span class="article-nav-title">{nextPost.data.title}</span>
+          </a>
+        ) : <div />}
+      </nav>
+    )}
+
+    <nav class="breadcrumb-nav" style="margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--border);">
       <a href="/blog/">&larr; Back to all articles</a>
     </nav>
   </article>

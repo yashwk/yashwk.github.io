@@ -1,10 +1,16 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { getCollection } from 'astro:content';
+import { getCollection, render } from 'astro:content';
 
 const posts = await getCollection('blog');
 const sortedPosts = posts.sort(
   (a, b) => b.data.pubDate.getTime() - a.data.pubDate.getTime()
+);
+const postsWithMeta = await Promise.all(
+  sortedPosts.map(async (post) => {
+    const { remarkPluginFrontmatter } = await render(post);
+    return { post, minutesRead: remarkPluginFrontmatter?.minutesRead as string | undefined };
+  })
 );
 
 const rawProjects = await getCollection('projects');
@@ -92,11 +98,11 @@ function formatDate(date: Date) {
     </div>
   </section>
 
-  {sortedPosts.length > 0 && (
+  {postsWithMeta.length > 0 && (
     <section class="writing">
       <h2>Writing</h2>
       <ul class="posts-list">
-        {sortedPosts.map((post) => (
+        {postsWithMeta.map(({ post, minutesRead }) => (
           <li class="post-item">
             <div class="post-top">
               <a
@@ -105,9 +111,12 @@ function formatDate(date: Date) {
               >
                 {post.data.title}
               </a>
-              <time datetime={post.data.pubDate.toISOString()} class="post-date">
-                {formatDate(post.data.pubDate)}
-              </time>
+              <span class="post-date">
+                <time datetime={post.data.pubDate.toISOString()}>
+                  {formatDate(post.data.pubDate)}
+                </time>
+                {minutesRead && <> &middot; {minutesRead}</>}
+              </span>
             </div>
             <p class="post-summary">{post.data.description}</p>
           </li>

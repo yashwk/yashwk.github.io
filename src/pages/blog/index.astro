@@ -1,10 +1,16 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { getCollection } from 'astro:content';
+import { getCollection, render } from 'astro:content';
 
 const posts = await getCollection('blog');
 const sortedPosts = posts.sort(
   (a, b) => b.data.pubDate.getTime() - a.data.pubDate.getTime()
+);
+const postsWithMeta = await Promise.all(
+  sortedPosts.map(async (post) => {
+    const { remarkPluginFrontmatter } = await render(post);
+    return { post, minutesRead: remarkPluginFrontmatter?.minutesRead as string | undefined };
+  })
 );
 
 function formatDate(date: Date) {
@@ -18,7 +24,7 @@ function formatDate(date: Date) {
 
 <BaseLayout
   title="Writing - Articles & Engineering Deep-Dives"
-  description="Technical articles on aerospace dynamics, computational electromagnetics, and geospatial compression."
+  description="Technical articles on aerospace dynamics, computational electromagnetics, local LLM inference, and geospatial compression."
 >
 
   <header style="margin-bottom: 2.5rem;">
@@ -26,12 +32,12 @@ function formatDate(date: Date) {
       Writing
     </h1>
     <p style="color: var(--text-muted); font-size: 1.05rem; line-height: 1.5;">
-      Deep-dives on aerospace simulation, computational electromagnetics, and systems engineering.
+      Deep-dives on aerospace simulation, computational electromagnetics, local LLM inference, and systems engineering.
     </p>
   </header>
 
   <ul class="posts-list">
-    {sortedPosts.map((post) => (
+    {postsWithMeta.map(({ post, minutesRead }) => (
       <li class="post-item">
         <div class="post-top">
           <a
@@ -40,9 +46,12 @@ function formatDate(date: Date) {
           >
             {post.data.title}
           </a>
-          <time datetime={post.data.pubDate.toISOString()} class="post-date">
-            {formatDate(post.data.pubDate)}
-          </time>
+          <span class="post-date">
+            <time datetime={post.data.pubDate.toISOString()}>
+              {formatDate(post.data.pubDate)}
+            </time>
+            {minutesRead && <> &middot; {minutesRead}</>}
+          </span>
         </div>
         <p class="post-summary">{post.data.description}</p>
         {post.data.tags.length > 0 && (
