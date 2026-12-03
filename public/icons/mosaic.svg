@@ -1,92 +1,67 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
   <defs>
-    <!-- Neon Glow Filter matching project suite -->
-    <filter id="neon-mosaic" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="1.8" result="coloredBlur"/>
-      <feMerge>
-        <feMergeNode in="coloredBlur"/>
-        <feMergeNode in="coloredBlur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-
-    <!-- Emerald / Mint / Cyan Gradients for MoE Expert Tiles -->
-    <linearGradient id="ms-tile-active" x1="35" y1="20" x2="65" y2="50" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#34d399"/>
-      <stop offset="50%" stop-color="#10b981"/>
-      <stop offset="100%" stop-color="#059669"/>
+    <linearGradient id="ms2-frame" x1="23" y1="10" x2="77" y2="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1b2434"/>
+      <stop offset="100%" stop-color="#0e131b"/>
     </linearGradient>
-
-    <linearGradient id="ms-tile-cyan" x1="20" y1="40" x2="50" y2="70" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="100%" stop-color="#0284c7"/>
+    <linearGradient id="ms2-gpu-hot" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e0f2fe"/>
+      <stop offset="45%" stop-color="#76b1f4"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
     </linearGradient>
-
-    <linearGradient id="ms-tile-dark1" x1="30" y1="30" x2="70" y2="70" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1e293b"/>
-      <stop offset="100%" stop-color="#0f172a"/>
-    </linearGradient>
-
-    <linearGradient id="ms-tile-dark2" x1="40" y1="40" x2="80" y2="80" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#132a24"/>
-      <stop offset="100%" stop-color="#061a14"/>
-    </linearGradient>
-
-    <linearGradient id="ms-stream-line" x1="15" y1="85" x2="50" y2="50" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.2"/>
-      <stop offset="70%" stop-color="#34d399"/>
-      <stop offset="100%" stop-color="#ffffff"/>
+    <linearGradient id="ms2-cpu-warm" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6ee7b7"/>
+      <stop offset="100%" stop-color="#10b981"/>
     </linearGradient>
   </defs>
 
-  <!-- Ambient Routing Grid Lines -->
-  <g opacity="0.35">
-    <circle cx="50" cy="50" r="38" stroke="#34d399" stroke-width="0.75" stroke-dasharray="3 3"/>
-    <circle cx="50" cy="50" r="26" stroke="#38bdf8" stroke-width="0.75" stroke-dasharray="2 4"/>
-  </g>
+  <!-- Tier 3: NVMe mmap 35B Backing Store (Widest Base Capacity Tier) -->
+  <polygon points="15,82 85,82 88,89 12,89" fill="#10151f" stroke="#475569" stroke-width="1.8" stroke-linejoin="round"/>
 
-  <!-- Base Inactive / Memory Tier Tiles (Dark Slate Matrix) -->
-  <!-- Top-left tile -->
-  <polygon points="50,16 66,25 50,34 34,25" fill="url(#ms-tile-dark1)" stroke="#334155" stroke-width="0.8"/>
-  <!-- Left tile -->
-  <polygon points="34,25 50,34 34,43 18,34" fill="url(#ms-tile-dark2)" stroke="#1e293b" stroke-width="0.8"/>
-  <!-- Right tile -->
-  <polygon points="66,25 82,34 66,43 50,34" fill="url(#ms-tile-dark2)" stroke="#1e293b" stroke-width="0.8"/>
-  <!-- Bottom-left tile -->
-  <polygon points="34,43 50,52 34,61 18,52" fill="url(#ms-tile-dark1)" stroke="#334155" stroke-width="0.8"/>
-  <!-- Bottom-right tile -->
-  <polygon points="66,43 82,52 66,61 50,52" fill="url(#ms-tile-dark1)" stroke="#334155" stroke-width="0.8"/>
-  <!-- Bottom center tile -->
-  <polygon points="50,52 66,61 50,70 34,61" fill="url(#ms-tile-dark2)" stroke="#1e293b" stroke-width="0.8"/>
-  <!-- Lower apex tier -->
-  <polygon points="50,70 66,79 50,88 34,79" fill="url(#ms-tile-dark1)" stroke="#1e293b" stroke-width="0.8"/>
+  <!-- Tier 2: Kernel Page Cache / CPU AVX2 (Middle Capacity Tier) -->
+  <polygon points="20,71 80,71 83,78 17,78" fill="#162030" stroke="#5aa1f2" stroke-opacity="0.85" stroke-width="1.8" stroke-linejoin="round"/>
 
-  <!-- Active Routed Expert Tiles (Glowing Mint / Cyan MoE Cluster) -->
-  <g filter="url(#neon-mosaic)">
-    <!-- Central Active Expert Core -->
-    <polygon points="50,34 66,43 50,52 34,43" fill="url(#ms-tile-active)" stroke="#6ee7b7" stroke-width="1.2"/>
+  <!-- Vertical Tier Data Bus Vias -->
+  <line x1="34" y1="67" x2="34" y2="82" stroke="#34d399" stroke-opacity="0.7" stroke-width="1.8" stroke-linecap="round"/>
+  <line x1="50" y1="67" x2="50" y2="82" stroke="#76b1f4" stroke-opacity="0.85" stroke-width="2" stroke-linecap="round"/>
+  <line x1="66" y1="67" x2="66" y2="82" stroke="#5aa1f2" stroke-opacity="0.55" stroke-width="1.8" stroke-linecap="round"/>
 
-    <!-- Top Activated Expert -->
-    <polygon points="50,16 66,25 50,34 34,25" fill="#10b981" fill-opacity="0.35" stroke="#34d399" stroke-width="1"/>
+  <!-- Tier 1: 8 GB GPU VRAM LRU Compute Die (Compact Top Tier) -->
+  <polygon points="29,9 71,9 78,16 78,60 71,67 29,67 22,60 22,16" fill="url(#ms2-frame)" stroke="#76b1f4" stroke-width="2.2" stroke-linejoin="round"/>
 
-    <!-- Bottom Activated Expert -->
-    <polygon points="50,52 66,61 50,70 34,61" fill="url(#ms-tile-cyan)" fill-opacity="0.85" stroke="#7dd3fc" stroke-width="1"/>
+  <!-- Side Bus Pin Accents -->
+  <line x1="16.5" y1="29" x2="22" y2="29" stroke="#5aa1f2" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round"/>
+  <line x1="16.5" y1="38" x2="22" y2="38" stroke="#34d399" stroke-opacity="0.82" stroke-width="2" stroke-linecap="round"/>
+  <line x1="16.5" y1="47" x2="22" y2="47" stroke="#5aa1f2" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round"/>
+  <line x1="78" y1="29" x2="83.5" y2="29" stroke="#5aa1f2" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round"/>
+  <line x1="78" y1="38" x2="83.5" y2="38" stroke="#93c5fd" stroke-opacity="0.9" stroke-width="2" stroke-linecap="round"/>
+  <line x1="78" y1="47" x2="83.5" y2="47" stroke="#5aa1f2" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round"/>
 
-    <!-- Hot Expert Core Diamond Highlight -->
-    <polygon points="50,40 56,43 50,46 44,43" fill="#ffffff" opacity="0.95"/>
-    <circle cx="50" cy="43" r="2" fill="#ffffff"/>
+  <!-- Sparse MoE Router Traces (Inside Die, Branching to 3 Active Experts) -->
+  <path d="M 50 67 L 50 61.5 L 34.5 61.5 L 34.5 54" stroke="#34d399" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 50 61.5 L 50 38 L 65.5 38 L 65.5 22.5" stroke="#bae6fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 
-    <!-- Data Streaming / Routing Bus Rays (mmap disk -> CPU SIMD -> GPU LRU) -->
-    <path d="M 18,34 L 34,43 L 50,43" stroke="#34d399" stroke-width="1.6" stroke-linecap="round"/>
-    <path d="M 82,34 L 66,43 L 50,43" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/>
-    <path d="M 50,88 L 50,70 L 50,52" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- 3x3 MoE Expert Mosaic Grid (12x12 tiles, 3.5px gutters: cols 28.5, 44, 59.5; rows 16.5, 32, 47.5) -->
+  <!-- Dormant / Cold NVMe-Backed Experts (6 tiles) -->
+  <rect x="28.5" y="16.5" width="12" height="12" rx="2.2" fill="#151c28" stroke="#475569" stroke-opacity="0.72" stroke-width="1.5"/>
+  <rect x="44" y="16.5" width="12" height="12" rx="2.2" fill="#151c28" stroke="#475569" stroke-opacity="0.72" stroke-width="1.5"/>
+  <rect x="28.5" y="32" width="12" height="12" rx="2.2" fill="#151c28" stroke="#475569" stroke-opacity="0.72" stroke-width="1.5"/>
+  <rect x="59.5" y="32" width="12" height="12" rx="2.2" fill="#151c28" stroke="#475569" stroke-opacity="0.72" stroke-width="1.5"/>
+  <rect x="44" y="47.5" width="12" height="12" rx="2.2" fill="#151c28" stroke="#475569" stroke-opacity="0.72" stroke-width="1.5"/>
+  <rect x="59.5" y="47.5" width="12" height="12" rx="2.2" fill="#151c28" stroke="#475569" stroke-opacity="0.72" stroke-width="1.5"/>
 
-    <!-- Peripheral Expert Pulse Nodes -->
-    <circle cx="18" cy="34" r="2.2" fill="#34d399"/>
-    <circle cx="82" cy="34" r="2.2" fill="#38bdf8"/>
-    <circle cx="50" cy="16" r="2" fill="#6ee7b7"/>
-    <circle cx="50" cy="88" r="2.2" fill="#38bdf8"/>
-    <circle cx="66" cy="61" r="1.8" fill="#34d399"/>
-    <circle cx="34" cy="61" r="1.8" fill="#38bdf8"/>
-  </g>
+  <!-- Active CPU AVX2 Cold-Path Expert (Bottom-Left) -->
+  <rect x="28.5" y="47.5" width="12" height="12" rx="2.2" fill="url(#ms2-cpu-warm)" fill-opacity="0.32" stroke="#34d399" stroke-width="1.9"/>
+  <rect x="32.2" y="51.2" width="4.6" height="4.6" rx="1" fill="#6ee7b7"/>
+
+  <!-- Active Hot GPU VRAM LRU Expert 1 (Center Core) -->
+  <rect x="44" y="32" width="12" height="12" rx="2.2" fill="url(#ms2-gpu-hot)" stroke="#ffffff" stroke-width="1.8"/>
+  <rect x="47.7" y="35.7" width="4.6" height="4.6" rx="1" fill="#ffffff"/>
+
+  <!-- Active Hot GPU VRAM LRU Expert 2 (Top-Right) -->
+  <rect x="59.5" y="16.5" width="12" height="12" rx="2.2" fill="url(#ms2-gpu-hot)" fill-opacity="0.9" stroke="#e0f2fe" stroke-width="1.8"/>
+  <rect x="63.2" y="20.2" width="4.6" height="4.6" rx="1" fill="#ffffff"/>
+
+  <!-- Router Junction Dot -->
+  <circle cx="50" cy="61.5" r="2.1" fill="#e0f2fe"/>
 </svg>
