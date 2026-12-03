@@ -108,6 +108,7 @@ function formatDate(date: Date) {
               <a
                 href={`/blog/${post.id}/`}
                 class="post-title-link"
+                transition:name={`post-title-${post.id}`}
               >
                 {post.data.title}
               </a>

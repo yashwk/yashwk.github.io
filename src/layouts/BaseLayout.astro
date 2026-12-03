@@ -138,6 +138,7 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
     <ClientRouter />
   </head>
   <body>
+    <div id="hex-ripple" aria-hidden="true" />
     {showProgress && <div id="reading-progress" aria-hidden="true" />}
     <SiteNav />
     <main>
@@ -234,11 +235,46 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
         }, { passive: true });
       }
 
+      function setupHexClickRipple() {
+        const w = window as any;
+        if (w.__hexRippleBound) return;
+        w.__hexRippleBound = true;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+        let rafId = 0;
+        document.addEventListener('pointerdown', (e) => {
+          const el = document.getElementById('hex-ripple');
+          if (!el) return;
+          if (rafId) cancelAnimationFrame(rafId);
+
+          el.style.setProperty('--rx', `${e.clientX}px`);
+          el.style.setProperty('--ry', `${e.clientY}px`);
+          const start = performance.now();
+          const duration = 360;
+
+          function tick(now: number) {
+            if (!el) return;
+            const p = Math.min(1, (now - start) / duration);
+            const eased = 1 - Math.pow(1 - p, 3);
+            el.style.setProperty('--rr', `${Math.round(eased * 220)}px`);
+            el.style.opacity = String((1 - p) * 0.9);
+            if (p < 1) {
+              rafId = requestAnimationFrame(tick);
+            } else {
+              el.style.opacity = '0';
+              rafId = 0;
+            }
+          }
+          rafId = requestAnimationFrame(tick);
+        }, { passive: true });
+      }
+
       document.addEventListener('astro:page-load', () => {
         setupCodeCopyButtons();
         setupReadingProgress();
         setupCardSpotlights();
         setupBgCursorReveal();
+        setupHexClickRipple();
       });
     </script>
   </body>

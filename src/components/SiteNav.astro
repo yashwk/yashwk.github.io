@@ -15,7 +15,7 @@ const isBlog = currentPath.startsWith('/blog');
       aria-label="Yashwanth Home"
       aria-current={isHome ? 'page' : undefined}
     >
-      <span class="brand-bracket">[</span><span class="brand-name">Yashwanth</span><span class="brand-bracket">]</span>
+      <span class="brand-bracket">[</span><span class="brand-name" data-brand-text="Yashwanth">Yashwanth</span><span class="brand-bracket">]</span>
     </a>
 
     <div class="site-nav-links">
@@ -204,3 +204,41 @@ const isBlog = currentPath.startsWith('/blog');
   }
 }
 </style>
+
+<script>
+  function setupBrandScramble() {
+    const brand = document.querySelector<HTMLAnchorElement>('.site-brand');
+    const nameEl = brand?.querySelector<HTMLElement>('.brand-name');
+    if (!brand || !nameEl) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const target = nameEl.getAttribute('data-brand-text') || 'Yashwanth';
+    const glyphs = '0123456789abcdef#$*';
+    let timer: number | undefined;
+
+    brand.onmouseenter = () => {
+      if (timer) clearInterval(timer);
+      let step = 0;
+      timer = window.setInterval(() => {
+        const locked = Math.floor((step / 8) * target.length);
+        let out = '';
+        for (let i = 0; i < target.length; i++) {
+          if (i < locked) {
+            out += target[i];
+          } else {
+            out += glyphs[Math.floor(Math.random() * glyphs.length)];
+          }
+        }
+        nameEl.textContent = out;
+        step++;
+        if (step > 8) {
+          clearInterval(timer);
+          timer = undefined;
+          nameEl.textContent = target;
+        }
+      }, 28);
+    };
+  }
+
+  document.addEventListener('astro:page-load', setupBrandScramble);
+</script>
