@@ -22,6 +22,28 @@ const { post, prevPost, nextPost } = Astro.props;
 const { Content, headings, remarkPluginFrontmatter } = await render(post);
 const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
 
+// Precompute left-opening semicircle positions for the 3-hex side rail fan
+const nToc = tocHeadings.length;
+const arcSpanDeg = nToc <= 4 ? 76 : nToc <= 8 ? 118 : 148;
+const arcRadius = nToc <= 5 ? 164 : nToc <= 9 ? 208 : 254;
+const halfRad = (arcSpanDeg / 2) * (Math.PI / 180);
+
+const fanItems = tocHeadings.map((h, i) => {
+  const angle = nToc <= 1 ? 0 : -halfRad + (i / (nToc - 1)) * (halfRad * 2);
+  const tx = Math.round(-Math.cos(angle) * arcRadius);
+  const ty = Math.round(Math.sin(angle) * arcRadius);
+  return { ...h, tx, ty, delayMs: i * 16 };
+});
+
+// SVG arc path centered at (arcRadius + 16, arcRadius + 16) opening leftwards
+const svgSize = arcRadius * 2 + 32;
+const svgCx = arcRadius + 16;
+const svgCy = arcRadius + 16;
+const arcStartX = (svgCx - Math.cos(-halfRad) * arcRadius).toFixed(1);
+const arcStartY = (svgCy + Math.sin(-halfRad) * arcRadius).toFixed(1);
+const arcEndX = (svgCx - Math.cos(halfRad) * arcRadius).toFixed(1);
+const arcEndY = (svgCy + Math.sin(halfRad) * arcRadius).toFixed(1);
+
 function formatDate(date: Date) {
   return date.toLocaleDateString('en-US', {
     year: 'numeric',
@@ -70,21 +92,53 @@ function formatDate(date: Date) {
     {tocHeadings.length > 1 && (
       <>
         <nav class="side-toc" aria-label="On this page">
-          <ul class="side-toc-list">
-            {tocHeadings.map((h) => (
-              <li class:list={['side-toc-item', `depth-${h.depth}`]}>
-                <a
-                  href={`#${h.slug}`}
-                  class="side-toc-link"
-                  data-toc-target={h.slug}
-                  aria-label={h.text}
+          <div class="side-toc-guard" tabindex="0" aria-label="Article sections">
+            <svg class="guard-hex g-top" viewBox="0 0 16 18" width="11" height="12" aria-hidden="true">
+              <polygon points="8,1 14.5,4.75 14.5,13.25 8,17 1.5,13.25 1.5,4.75" />
+            </svg>
+            <svg class="guard-hex g-mid" viewBox="0 0 16 18" width="13" height="14" aria-hidden="true">
+              <polygon points="8,1 14.5,4.75 14.5,13.25 8,17 1.5,13.25 1.5,4.75" />
+            </svg>
+            <svg class="guard-hex g-bot" viewBox="0 0 16 18" width="11" height="12" aria-hidden="true">
+              <polygon points="8,1 14.5,4.75 14.5,13.25 8,17 1.5,13.25 1.5,4.75" />
+            </svg>
+          </div>
+
+          <div class="side-toc-fan" style={`--fan-r: ${arcRadius}px;`}>
+            <svg
+              class="side-toc-arc-svg"
+              width={svgSize}
+              height={svgSize}
+              viewBox={`0 0 ${svgSize} ${svgSize}`}
+              aria-hidden="true"
+            >
+              <path
+                d={`M ${arcStartX} ${arcStartY} A ${arcRadius} ${arcRadius} 0 0 0 ${arcEndX} ${arcEndY}`}
+                fill="none"
+                stroke="rgba(118, 177, 244, 0.28)"
+                stroke-width="1.2"
+                stroke-dasharray="4 4"
+              />
+            </svg>
+
+            <ul class="side-toc-list">
+              {fanItems.map((h) => (
+                <li
+                  class:list={['side-toc-item', `depth-${h.depth}`]}
+                  style={`--tx: ${h.tx}px; --ty: ${h.ty}px; --delay: ${h.delayMs}ms;`}
                 >
-                  <span class="side-toc-dot" aria-hidden="true"></span>
-                  <span class="side-toc-label">{h.text}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
+                  <a
+                    href={`#${h.slug}`}
+                    class="side-toc-link"
+                    data-toc-target={h.slug}
+                  >
+                    <span class="side-toc-label">{h.text}</span>
+                    <span class="side-toc-dot" aria-hidden="true"></span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
         </nav>
 
         <div class="mobile-toc" id="mobile-toc">
