@@ -68,62 +68,131 @@ function formatDate(date: Date) {
     </header>
 
     {tocHeadings.length > 1 && (
-      <nav class="side-toc" aria-label="On this page">
-        <ul class="side-toc-list">
-          {tocHeadings.map((h) => (
-            <li class:list={['side-toc-item', `depth-${h.depth}`]}>
-              <a
-                href={`#${h.slug}`}
-                class="side-toc-link"
-                data-toc-target={h.slug}
-                aria-label={h.text}
-              >
-                <span class="side-toc-dot" aria-hidden="true"></span>
-                <span class="side-toc-label">{h.text}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      <>
+        <nav class="side-toc" aria-label="On this page">
+          <ul class="side-toc-list">
+            {tocHeadings.map((h) => (
+              <li class:list={['side-toc-item', `depth-${h.depth}`]}>
+                <a
+                  href={`#${h.slug}`}
+                  class="side-toc-link"
+                  data-toc-target={h.slug}
+                  aria-label={h.text}
+                >
+                  <span class="side-toc-dot" aria-hidden="true"></span>
+                  <span class="side-toc-label">{h.text}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <div class="mobile-toc" id="mobile-toc">
+          <div class="mobile-toc-menu" id="mobile-toc-menu" hidden role="menu" aria-label="Sections">
+            <ul class="mobile-toc-list">
+              {tocHeadings.map((h) => (
+                <li class:list={['mobile-toc-item', `depth-${h.depth}`]}>
+                  <a href={`#${h.slug}`} class="mobile-toc-link" data-toc-target={h.slug}>
+                    <span class="mobile-toc-dot" aria-hidden="true"></span>
+                    <span>{h.text}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <button
+            type="button"
+            class="mobile-toc-btn"
+            id="mobile-toc-btn"
+            aria-expanded="false"
+            aria-controls="mobile-toc-menu"
+            aria-label="Jump to section"
+          >
+            <span class="mobile-toc-diamond" aria-hidden="true"></span>
+            <span>Sections</span>
+          </button>
+        </div>
+      </>
     )}
 
     <Content />
 
     <script>
       function setupSideToc() {
-        const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('.side-toc-link'));
-        if (!links.length) return;
+        const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-toc-target]'));
+        if (links.length) {
+          const uniqueIds = Array.from(new Set(links.map((l) => l.getAttribute('data-toc-target')).filter(Boolean))) as string[];
+          const targets = uniqueIds
+            .map((id) => {
+              const el = document.getElementById(id);
+              return el ? { id, el } : null;
+            })
+            .filter(Boolean) as { id: string; el: HTMLElement }[];
 
-        const targets = links
-          .map((link) => {
-            const id = link.getAttribute('data-toc-target');
-            const el = id ? document.getElementById(id) : null;
-            return el ? { link, el } : null;
-          })
-          .filter(Boolean) as { link: HTMLAnchorElement; el: HTMLElement }[];
-
-        if (!targets.length) return;
-
-        function updateActive() {
-          const scrollY = window.scrollY + 140;
-          let activeIdx = 0;
-          for (let i = 0; i < targets.length; i++) {
-            if (targets[i].el.offsetTop <= scrollY) {
-              activeIdx = i;
+          function updateActive() {
+            if (!targets.length) return;
+            const scrollY = window.scrollY + 140;
+            let activeId = targets[0].id;
+            for (let i = 0; i < targets.length; i++) {
+              if (targets[i].el.offsetTop <= scrollY) {
+                activeId = targets[i].id;
+              }
             }
+            links.forEach((link) => {
+              link.classList.toggle('active', link.getAttribute('data-toc-target') === activeId);
+            });
           }
-          targets.forEach((t, idx) => {
-            t.link.classList.toggle('active', idx === activeIdx);
-          });
+
+          const w = window as any;
+          if (w.__sideTocScroll) {
+            window.removeEventListener('scroll', w.__sideTocScroll);
+          }
+          w.__sideTocScroll = updateActive;
+          window.addEventListener('scroll', updateActive, { passive: true });
+          updateActive();
         }
 
-        const w = window as any;
-        if (w.__sideTocScroll) {
-          window.removeEventListener('scroll', w.__sideTocScroll);
+        const btn = document.getElementById('mobile-toc-btn');
+        const menu = document.getElementById('mobile-toc-menu');
+        if (btn && menu) {
+          const setOpen = (open: boolean) => {
+            menu.hidden = !open;
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+          };
+
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            setOpen(menu.hidden);
+          };
+
+          menu.querySelectorAll('a').forEach((a) => {
+            a.addEventListener('click', () => setOpen(false));
+          });
+
+          const w = window as any;
+          if (!w.__mobileTocGlobal) {
+            w.__mobileTocGlobal = true;
+            document.addEventListener('click', (e) => {
+              const wrap = document.getElementById('mobile-toc');
+              const m = document.getElementById('mobile-toc-menu');
+              const b = document.getElementById('mobile-toc-btn');
+              if (wrap && m && b && !m.hidden && !wrap.contains(e.target as Node)) {
+                m.hidden = true;
+                b.setAttribute('aria-expanded', 'false');
+              }
+            });
+            document.addEventListener('keydown', (e) => {
+              if (e.key === 'Escape') {
+                const m = document.getElementById('mobile-toc-menu');
+                const b = document.getElementById('mobile-toc-btn');
+                if (m && b && !m.hidden) {
+                  m.hidden = true;
+                  b.setAttribute('aria-expanded', 'false');
+                }
+              }
+            });
+          }
         }
-        w.__sideTocScroll = updateActive;
-        window.addEventListener('scroll', updateActive, { passive: true });
-        updateActive();
       }
 
       document.addEventListener('astro:page-load', setupSideToc);
