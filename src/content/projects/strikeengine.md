@@ -1,15 +1,18 @@
 ---
-name: "StrikeEngine"
-tagline: "Data-oriented C++23 aerospace simulation engine & GNC framework"
-description: "A data-oriented C++23 aerospace simulation engine and GNC framework for 6-DOF missile engagements, featuring Vulkan GPU compute and a live terminal telemetry cockpit."
-icon: "/icons/strikeengine.svg"
-repo: "https://github.com/yashwk/StrikeEngine"
-blogSlug: "aerospace-simulation-architecture-strikeengine"
-tags: ["C++23", "Aerospace Simulation", "Vulkan 1.3", "GNC", "Slang Shaders", "Python / PyTorch"]
 order: 1
+name: StrikeEngine
+tagline: aerospace simulation engine & framework
+description: A C++ aerospace simulation engine and framework for 6-DOF vehicle engagement simulation
+icon: /icons/strikeengine.svg
+repo: https://github.com/yashwk/StrikeEngine
+blogSlug: aerospace-simulation-architecture-strikeengine
+tags:
+  - Aerospace Simulation
+  - C++
+  - Python
 ---
 
-**StrikeEngine** is a data-oriented C++23 aerospace simulation engine and Guidance, Navigation, and Control (GNC) framework. I built it for simulating high-speed 6-DOF (six degrees of freedom) missile flyouts, air-to-air Beyond-Visual-Range (BVR) engagements, surface-to-air interceptors (SAMs), and large-scale Monte Carlo dispersion studies.
+**StrikeEngine** is a aerospace simulation engine and GNC framework. I built it for simulating 6-DOF vehicle engagements and large-scale Monte Carlo dispersion studies.
 
 Most game physics engines treat rigid bodies like bouncing boxes at 60 FPS, which quickly breaks down in aerospace dynamics. StrikeEngine takes a systems-first, data-oriented approach: it enforces a strict 1 ms physical truth gate (1 kHz Runge-Kutta 4th order integration), runs across a rotating WGS84 ellipsoidal Earth, and scales seamlessly from single-threaded CPU execution (>70,000 steps/sec) to massively parallel Vulkan 1.3 GPU compute with verified sub-10 cm direct kinetic intercept accuracy.
 
@@ -22,12 +25,14 @@ I wanted an engine that combined mathematical rigor with modern systems programm
 ## Core Capabilities
 
 ### 1. 6-DOF Physical Dynamics & Truth Integration
-- **1 ms Integration Gate:** Synchronous Runge-Kutta 4th order (RK4) integration maintaining strict 1 kHz physical truth (*dt* = 0.001 s).
+
+- **1 ms Integration Gate:** Synchronous Runge-Kutta 4th order (RK4) integration maintaining strict 1 kHz physical truth (_dt_ = 0.001 s).
 - **WGS84 ECEF Rotating Earth:** Full ellipsoidal coordinates, Coriolis accelerations, centrifugal forces, and spherical/J2 gravitational harmonics.
 - **Atmosphere & Aerodynamics:** 1976 US Standard Atmosphere, supersonic conical shock wave drag (Taylor-Maccoll), transonic compressibility, and high-AoA Polhamus vortex lift breakdown.
 - **Solid Rocket Motors & Staging:** Multi-stage staging sequences, multi-pulse re-ignition, ramjets, and 6 internal ballistics grain geometries (end-burning, cylindrical, star, slotted, tubular, conoïdal).
 
 ### 2. Guidance, Navigation & Control (GNC)
+
 - **Coupled 3-Loop Autopilot:** Dynamic pressure gain-scheduling, integral trim anti-windup, and 2nd-order fin actuator dynamics with physical rate limits.
 - **RF Monopulse & SARH Seekers:** Monopulse error slope angle extraction, semi-active radar homing illuminator tracking, Beer-Lambert IR extinction, and band-resolved atmospheric attenuation (ITU-R P.676-12).
 - **Multi-Target Tracking & Gating:** Normalized innovation gating ($\chi^2$), track management, threat scoring, and datalink coordination.
@@ -75,5 +80,5 @@ print(f"Throughput: {result.steps_per_second:,.0f} steps/sec ({result.real_time_
 The repository bundles realistic engagement scenarios in `data/scenarios/`:
 
 - **Cooperative BVR 80 km:** Head-on air combat engagement where an LCA Tejas launches an Astra MK2 missile with datalink handoff against a maneuverable Su-30 Flanker target.
-- **S-400 vs AWACS at 314 km:** Long-range surface-to-air lofted trajectory profile against a high-value airborne early warning aircraft.
+- **S-400 vs AWACS at \~300 km:** Long-range surface-to-air lofted trajectory profile against a high-value airborne early warning aircraft.
 - **VLS Vertical Launch:** Turnover maneuver from vertical canister launch into horizontal aerodynamic flight and terminal intercept.
