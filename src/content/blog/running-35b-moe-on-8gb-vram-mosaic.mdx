@@ -5,6 +5,8 @@ pubDate: 2026-10-05
 tags: ["Machine Learning", "LLM Inference", "C++", "AVX2", "CUDA", "Systems", "Mosaic"]
 ---
 
+import FlowDiagram from '../../components/FlowDiagram.astro';
+
 Large Language Models (LLMs) continue to deliver dramatic leaps in reasoning, code generation, and domain knowledge, but their hardware requirements have grown just as aggressively. A state-of-the-art open-weights Mixture-of-Experts model like **Qwen3.6-35B-A3B** contains roughly 35 billion parameters:
 
 * At 16-bit floating point precision (**FP16 / BF16**), the weights alone consume **70 GB** of memory.
@@ -24,13 +26,7 @@ When an inference framework attempts to run a model that exceeds available GPU m
 
 In standard offloading, the host CPU transfers entire layer weights across the PCIe bus on every forward pass:
 
-```text
-[ System RAM (DDR5: ~50 GB/s) ]
-             │
-             │ PCIe Gen 4 x8 Bus (~12 - 14 GB/s effective)
-             ▼
-[ GPU VRAM (GDDR6: ~280 GB/s) ]
-```
+<FlowDiagram id="mosaic-offload" />
 
 To generate a single token through a 40-layer network, the engine must stream 35 GB of weight tensors across the PCIe bus. At an effective throughput of 14 GB/s, transferring weights alone takes:
 
@@ -59,31 +55,7 @@ If we can capture that recurring working set in fast memory while avoiding redun
 
 Mosaic organizes hardware resources into three distinct tiers based on latency, throughput, and capacity:
 
-```text
-┌─────────────────────────────────────────────────────────────┐
-│ Tier 0: NVMe SSD Backing Store (~35 GB Checkpoint)         │
-│ Read Throughput: ~4.5 GB/s · Latency: ~25 µs               │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                               │ mmap() + madvise(MADV_WILLNEED)
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│ Tier 1: Linux Kernel Page Cache (System RAM: ~8 - 14 GB)    │
-│ Zero-copy virtual memory · No Python heap allocation        │
-└──────────────┬───────────────────────────────┬──────────────┘
-               │                               │
-               │ Cold Experts (< 3 hits)       │ Hot Experts (≥ 3 hits)
-               ▼                               ▼
-┌───────────────────────────────┐ ┌───────────────────────────┐
-│ Tier 1B: C++ AVX2 CPU Engine  │ │ Tier 2: GPU VRAM Cache    │
-│ Evaluated in RAM via SIMD FMA │ │ ~3.2 GiB LRU on GPU VRAM  │
-│ Zero PCIe bus traffic!        │ │ Full Tensor Core speed    │
-└──────────────┬────────────────┘ └─────────────┬─────────────┘
-               │                                │
-               └───────────────┬────────────────┘
-                               ▼
-            [ Layer Activation Accumulation ]
-```
+<FlowDiagram id="mosaic-blog-arch" />
 
 1. **Tier 0 (NVMe SSD)**: Stores the 40 per-layer model shards (`layers-00.safetensors` through `layers-39.safetensors`, ~0.84 GB each).
 2. **Tier 1 (Kernel Page Cache)**: Mmaps all shard files once into the virtual address space. Pages fault into system RAM on demand without duplicate Python heap allocations.
@@ -100,12 +72,7 @@ Standard weight formats store floating point matrices in uniform 16-bit tensors.
 
 A standard FP8 E4M3 byte contains 1 sign bit, 4 exponent bits, and 3 mantissa bits:
 
-```text
- 7   6   5   4   3   2   1   0
-┌───┬───────────────┬───────────┐
-│ S │ E   E   E   E │ M   M   M │
-└───┴───────────────┴───────────┘
-```
+<FlowDiagram id="fp8-e4m3" />
 
 Because deep neural network weight distributions develop high dynamic ranges and outliers across large projection matrices, uniform quantization causes severe degradation. Mosaic divides weight matrices into $128 \times 128$ blocks. Each block has an independent 16-bit Brain Floating Point (`bfloat16`) inverse scaling factor $s$:
 
@@ -272,17 +239,7 @@ At a context window of 32,768 tokens, an uncompressed FP16 KV cache for a 35B mo
 
 Mosaic integrates a **Hybrid Attention Architecture**:
 
-```text
-Layer Architecture Distribution:
-┌─────────────────────────────────────────────────────────────┐
-│ 85% of Layers: Gated Linear Recurrent Attention (Delta Rule) │
-│ State Buffer: O(1) Constant Size · Compute: O(1) per token  │
-└─────────────────────────────────────────────────────────────┘
-┌─────────────────────────────────────────────────────────────┐
-│ 15% of Layers: Full Multi-Head Self-Attention (Paged KV)     │
-│ Anchored at strategic intervals for global associative recall│
-└─────────────────────────────────────────────────────────────┘
-```
+<FlowDiagram id="mosaic-hybrid" />
 
 ### The Linear Recurrent Delta Rule
 
@@ -321,15 +278,7 @@ We benchmarked Mosaic on a consumer laptop:
 
 ### Memory Footprint Breakdown
 
-```text
-RTX 4060 (8.0 GiB Physical VRAM Limit)
-┌───────────────────────────────────────────────────────────┐
-│ GPU Expert LRU Cache (3.2 GiB)                            │
-├─────────────────────────┬─────────────────────────────────┤
-│ Paged KV Cache (0.6 GiB)│ Free Headroom (3.8 GiB)         │
-│ & Model Embeddings      │ Display compositor & OS buffers │
-└─────────────────────────┴─────────────────────────────────┘
-```
+<FlowDiagram id="mosaic-vram" />
 
 The system stabilizes at **~4.2 GiB total VRAM usage**, leaving almost 4 GB of headroom for the desktop compositor, browser windows, and operating system buffers.
 

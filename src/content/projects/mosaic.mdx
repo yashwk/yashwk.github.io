@@ -9,6 +9,8 @@ tags: ["Machine Learning", "LLM Inference", "C++", "Python", "AVX2", "CUDA"]
 order: 4
 ---
 
+import FlowDiagram from '../../components/FlowDiagram.astro';
+
 **Mosaic** is a local-first inference engine and interactive chat CLI designed to run large Mixture-of-Experts (MoE) language models on consumer GPUs with scarce VRAM. Specifically, it runs the **Qwen3.6-35B-A3B** model on an 8 GB laptop GPU (like an RTX 4060).
 
 Under standard inference engines, a 35-billion parameter model requires at least 35 GB of VRAM in FP8 (and 70 GB in FP16), making it impossible to run locally without expensive multi-GPU setups. Mosaic approaches inference as a systems memory hierarchy problem: the model is never loaded entirely into GPU memory. Instead, weights live on NVMe disk, stream through the OS kernel page cache, and hot experts are dynamically cached in GPU VRAM as conversation progresses.
@@ -33,20 +35,7 @@ I wanted an engine that treated inference like operating system virtual memory:
 
 Mosaic splits execution into three distinct hardware tiers:
 
-```
-[ NVMe Disk (35 GB Checkpoint) ]
-              │
-              ▼ mmap + madvise(WILLNEED)
-[ Kernel Page Cache (RAM: ~8 GB / 14 GB) ]
-         │                           │
-         │ (Cold Experts: <3 hits)   │ (Hot Experts: ≥3 hits)
-         ▼                           ▼
-[ C++ AVX2 CPU Executor ]    [ GPU VRAM LRU Cache (~3.2 GiB) ]
-         │                           │
-         └─────────────┬─────────────┘
-                       ▼
-         [ Layer Activation Accumulation ]
-```
+<FlowDiagram id="mosaic-project-arch" />
 
 ### 1. Zero-Copy Shard Catalog
 The model is stored as 40 per-layer shard files (`layers-N.safetensors`, ~0.84 GB each) formatted in uniform blockwise **FP8 (E4M3)** with `bf16` inverse scale factors over 128×128 blocks. The `Catalog` mmaps these files once. No model weights are duplicated into Python heap memory; all accesses are zero-copy views into the Linux kernel page cache.

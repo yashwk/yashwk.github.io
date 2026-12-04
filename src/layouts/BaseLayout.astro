@@ -138,8 +138,22 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
     <ClientRouter />
   </head>
   <body>
+    <canvas id="hex-wave-canvas" aria-hidden="true" transition:persist />
     <div id="hex-ripple" aria-hidden="true" />
     <div id="radar-sweep" aria-hidden="true" />
+    <div id="crosshair-hud" aria-hidden="true">
+      <div class="ch-line ch-h" />
+      <div class="ch-line ch-v" />
+      <span id="ch-tick-x" class="ch-tick ch-tick-x">X:0000</span>
+      <span id="ch-tick-y" class="ch-tick ch-tick-y">Y:0000</span>
+    </div>
+    <div id="contrail-layer" aria-hidden="true" />
+    <svg id="vector-ruler" aria-hidden="true">
+      <line id="vr-line" x1="0" y1="0" x2="0" y2="0" />
+      <circle id="vr-origin" cx="0" cy="0" r="3" />
+      <circle id="vr-tip" cx="0" cy="0" r="4.5" />
+    </svg>
+    <div id="vector-readout" aria-hidden="true" />
     <div id="telemetry-toast" role="status" aria-live="polite" />
     {showProgress && <div id="reading-progress" aria-hidden="true" />}
     <SiteNav />
@@ -188,6 +202,8 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
       function setupReadingProgress() {
         const progressBar = document.getElementById('reading-progress');
         if (!progressBar) return;
+        let lastMilestone = 0;
+        let flareTimer = 0;
 
         function updateProgress() {
           const bar = document.getElementById('reading-progress');
@@ -195,10 +211,27 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
           const totalHeight = document.documentElement.scrollHeight - window.innerHeight;
           if (totalHeight <= 0) {
             bar.style.width = '0%';
+            bar.classList.remove('is-complete');
             return;
           }
           const progressPercent = Math.min(100, Math.max(0, (window.scrollY / totalHeight) * 100));
           bar.style.width = `${progressPercent}%`;
+          bar.classList.toggle('is-complete', progressPercent >= 98.5);
+
+          if (window.scrollY > 36) {
+            const crossed = [25, 50, 75, 100].find(
+              (m) => progressPercent >= m && lastMilestone < m
+            );
+            if (crossed) {
+              lastMilestone = crossed;
+              bar.classList.add('milestone-flare');
+              if (flareTimer) window.clearTimeout(flareTimer);
+              flareTimer = window.setTimeout(() => bar.classList.remove('milestone-flare'), 480);
+              window.dispatchEvent(
+                new CustomEvent('yash:milestone', { detail: { percent: crossed } })
+              );
+            }
+          }
         }
 
         const w = window as any;
@@ -210,39 +243,9 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
         updateProgress();
       }
 
-      function setupCardSpotlights() {
-        const cards = document.querySelectorAll('.project-card, .post-item');
-        cards.forEach((card) => {
-          card.addEventListener('mousemove', (e) => {
-            const rect = (card as HTMLElement).getBoundingClientRect();
-            const x = (e as MouseEvent).clientX - rect.left;
-            const y = (e as MouseEvent).clientY - rect.top;
-            (card as HTMLElement).style.setProperty('--mouse-x', `${x}px`);
-            (card as HTMLElement).style.setProperty('--mouse-y', `${y}px`);
-          }, { passive: true });
-          card.addEventListener('mouseleave', () => {
-            (card as HTMLElement).style.removeProperty('--mouse-x');
-            (card as HTMLElement).style.removeProperty('--mouse-y');
-          }, { passive: true });
-        });
-      }
-
-      function setupBgCursorReveal() {
-        const w = window as any;
-        if (w.__bgCursorBound) return;
-        w.__bgCursorBound = true;
-        if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
-        document.addEventListener('mousemove', (e) => {
-          document.documentElement.style.setProperty('--cursor-x', `${e.clientX}px`);
-          document.documentElement.style.setProperty('--cursor-y', `${e.clientY}px`);
-        }, { passive: true });
-      }
-
       document.addEventListener('astro:page-load', () => {
         setupCodeCopyButtons();
         setupReadingProgress();
-        setupCardSpotlights();
-        setupBgCursorReveal();
         initTelemetry();
       });
     </script>

@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { getCollection } from 'astro:content';
+import ProjectIcon from '../../components/ProjectIcon.astro';
 
 const rawProjects = await getCollection('projects');
 const projects = rawProjects.sort(
@@ -27,17 +28,14 @@ const projects = rawProjects.sort(
       <article class="project-card">
           <div class="project-header">
             <div class="project-title-wrapper">
-              {project.data.icon && (
-                <img
-                  src={project.data.icon}
-                  alt=""
-                  class="project-icon"
-                  width="28"
-                  height="28"
-                  loading="lazy"
-                  transition:name={`project-icon-${project.id}`}
-                />
-              )}
+              <ProjectIcon
+                id={project.id}
+                icon={project.data.icon}
+                class="project-icon"
+                size={28}
+                loading="lazy"
+                transitionName={`project-icon-${project.id}`}
+              />
               <h3 class="project-title" transition:name={`project-title-${project.id}`}>
                 <a href={`/projects/${project.id}/`} class="project-title-link">
                   {project.data.name}

@@ -299,10 +299,102 @@ function formatDate(date: Date) {
         window.addEventListener('scroll', updateActiveFromScroll, { passive: true });
         updateActiveFromScroll();
 
-        // Scroll wheel directly over the 3-hex guard or semicircle rotates & jumps topics
+        // Scroll wheel, vertical drag-scrub & click pulse on the 3-hex guard and topic hexes
         if (sideToc && sideTargets.length) {
           let wheelAccum = 0;
           let lastStepAt = 0;
+
+          const pulseGuard = (dir: number) => {
+            if (!guard) return;
+            const cls = dir >= 0 ? 'pulse-down' : 'pulse-up';
+            guard.classList.remove('pulse-up', 'pulse-down');
+            void guard.offsetWidth;
+            guard.classList.add(cls);
+            setTimeout(() => guard.classList.remove(cls), 260);
+          };
+
+          const emitHexPulse = (el: HTMLElement | null, sound = true) => {
+            if (!el) return;
+            const r = el.getBoundingClientRect();
+            window.dispatchEvent(
+              new CustomEvent('yash:hexpulse', {
+                detail: { x: r.left + r.width / 2, y: r.top + r.height / 2, sound },
+              })
+            );
+          };
+
+          sideItems.forEach((item) => {
+            const link = item.querySelector<HTMLAnchorElement>('.side-toc-link');
+            if (!link) return;
+            link.addEventListener('click', () => {
+              const dot = link.querySelector<HTMLElement>('.side-toc-dot') || link;
+              emitHexPulse(dot, true);
+              pulseGuard(1);
+            });
+          });
+
+          if (guard) {
+            let dragStartY = 0;
+            let lastScrubY = 0;
+            let dragging = false;
+            let scrubbed = false;
+
+            guard.addEventListener('pointerdown', (e) => {
+              if (e.button !== 0) return;
+              dragging = true;
+              scrubbed = false;
+              dragStartY = e.clientY;
+              lastScrubY = e.clientY;
+              try {
+                guard.setPointerCapture(e.pointerId);
+              } catch {}
+            });
+
+            guard.addEventListener('pointermove', (e) => {
+              if (!dragging) return;
+              if (!scrubbed && Math.abs(e.clientY - dragStartY) > 5) {
+                scrubbed = true;
+                guard.classList.add('is-scrubbing');
+              }
+              if (!scrubbed) return;
+
+              const dy = e.clientY - lastScrubY;
+              if (Math.abs(dy) < 22) return;
+              const dir = dy > 0 ? 1 : -1;
+              lastScrubY = e.clientY;
+
+              const nextIdx = Math.max(0, Math.min(sideTargets.length - 1, activeSideIdx + dir));
+              if (nextIdx === activeSideIdx) return;
+
+              ignoreScrollUntil = Date.now() + 500;
+              setActiveByIdx(nextIdx);
+              sideTargets[nextIdx].el.scrollIntoView({ behavior: 'auto', block: 'start' });
+              pulseGuard(dir);
+              emitHexPulse(guard, true);
+            });
+
+            const finishScrub = (e: PointerEvent) => {
+              if (!dragging) return;
+              dragging = false;
+              guard.classList.remove('is-scrubbing');
+              try {
+                guard.releasePointerCapture(e.pointerId);
+              } catch {}
+
+              if (!scrubbed && e.type === 'pointerup') {
+                const nextIdx = (activeSideIdx + 1) % sideTargets.length;
+                ignoreScrollUntil = Date.now() + 650;
+                setActiveByIdx(nextIdx);
+                sideTargets[nextIdx].el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                pulseGuard(1);
+                emitHexPulse(guard, true);
+              }
+              scrubbed = false;
+            };
+
+            guard.addEventListener('pointerup', finishScrub);
+            guard.addEventListener('pointercancel', finishScrub);
+          }
 
           sideToc.addEventListener(
             'wheel',
@@ -324,14 +416,7 @@ function formatDate(date: Date) {
               ignoreScrollUntil = now + 650;
               setActiveByIdx(nextIdx);
               sideTargets[nextIdx].el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-              if (guard) {
-                const cls = dir > 0 ? 'pulse-down' : 'pulse-up';
-                guard.classList.remove('pulse-up', 'pulse-down');
-                void guard.offsetWidth;
-                guard.classList.add(cls);
-                setTimeout(() => guard.classList.remove(cls), 260);
-              }
+              pulseGuard(dir);
             },
             { passive: false }
           );

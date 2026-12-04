@@ -1,0 +1,193 @@
+---
+import { DIAGRAMS, type FlowNode, type FlowSegment, type FlowBit } from '../data/diagrams';
+
+interface Props {
+  id: keyof typeof DIAGRAMS | string;
+}
+
+const { id } = Astro.props;
+const spec = DIAGRAMS[id];
+const initialDetail =
+  spec?.kind === 'pipeline'
+    ? spec.nodes[0]?.detail
+    : spec?.kind === 'branched'
+      ? spec.top[0]?.detail
+      : spec?.kind === 'bitfield'
+        ? spec.fields[0]?.detail
+        : spec?.kind === 'segments'
+          ? spec.segments[0]?.detail
+          : '';
+---
+
+{spec && (
+  <figure class="flow-diagram" data-flow-diagram={id}>
+    <figcaption class="flow-header">
+      <span class="flow-title">{spec.title}</span>
+      <span class="flow-badge">{spec.badge}</span>
+    </figcaption>
+
+    {spec.kind === 'pipeline' && (
+      <div class="flow-pipeline">
+        {spec.nodes.map((node: FlowNode, idx: number) => (
+          <>
+            <a
+              href={node.href || '#'}
+              class:list={['flow-node', node.tone && `tone-${node.tone}`, idx === 0 && 'is-active']}
+              data-flow-detail={node.detail}
+            >
+              {node.tag && <span class="flow-tag">{node.tag}</span>}
+              <div class="flow-node-body">
+                <div class="flow-node-label">{node.label}</div>
+                {node.sub && <div class="flow-node-sub">{node.sub}</div>}
+              </div>
+              {node.href && <span class="flow-jump" aria-hidden="true">#</span>}
+            </a>
+            {idx < spec.nodes.length - 1 && (
+              <div class="flow-connector" aria-hidden="true">
+                <span class="flow-packet" style={`animation-delay: ${(idx * 0.28).toFixed(2)}s;`} />
+              </div>
+            )}
+          </>
+        ))}
+      </div>
+    )}
+
+    {spec.kind === 'branched' && (
+      <div class="flow-branched">
+        {spec.top.map((node: FlowNode, idx: number) => (
+          <>
+            <a
+              href={node.href || '#'}
+              class:list={['flow-node', node.tone && `tone-${node.tone}`, idx === 0 && 'is-active']}
+              data-flow-detail={node.detail}
+            >
+              {node.tag && <span class="flow-tag">{node.tag}</span>}
+              <div class="flow-node-body">
+                <div class="flow-node-label">{node.label}</div>
+                {node.sub && <div class="flow-node-sub">{node.sub}</div>}
+              </div>
+              {node.href && <span class="flow-jump" aria-hidden="true">#</span>}
+            </a>
+            {idx < spec.top.length - 1 && (
+              <div class="flow-connector" aria-hidden="true">
+                <span class="flow-packet" />
+              </div>
+            )}
+          </>
+        ))}
+
+        <div class="flow-split-rails" aria-hidden="true">
+          <svg viewBox="0 0 400 34" preserveAspectRatio="none">
+            <path class="rail-emerald" d="M 200 0 L 200 12 Q 200 18 190 18 L 110 18 Q 100 18 100 24 L 100 34" />
+            <path class="rail-accent" d="M 200 0 L 200 12 Q 200 18 210 18 L 290 18 Q 300 18 300 24 L 300 34" />
+          </svg>
+        </div>
+
+        <div class="flow-branches">
+          <div class="flow-branch">
+            <div class="flow-branch-label label-emerald">{spec.leftLabel}</div>
+            <a
+              href={spec.left.href || '#'}
+              class:list={['flow-node', spec.left.tone && `tone-${spec.left.tone}`]}
+              data-flow-detail={spec.left.detail}
+            >
+              {spec.left.tag && <span class="flow-tag">{spec.left.tag}</span>}
+              <div class="flow-node-body">
+                <div class="flow-node-label">{spec.left.label}</div>
+                {spec.left.sub && <div class="flow-node-sub">{spec.left.sub}</div>}
+              </div>
+            </a>
+          </div>
+
+          <div class="flow-branch">
+            <div class="flow-branch-label label-accent">{spec.rightLabel}</div>
+            <a
+              href={spec.right.href || '#'}
+              class:list={['flow-node', spec.right.tone && `tone-${spec.right.tone}`]}
+              data-flow-detail={spec.right.detail}
+            >
+              {spec.right.tag && <span class="flow-tag">{spec.right.tag}</span>}
+              <div class="flow-node-body">
+                <div class="flow-node-label">{spec.right.label}</div>
+                {spec.right.sub && <div class="flow-node-sub">{spec.right.sub}</div>}
+              </div>
+            </a>
+          </div>
+        </div>
+
+        <div class="flow-merge-rails" aria-hidden="true">
+          <svg viewBox="0 0 400 34" preserveAspectRatio="none">
+            <path class="rail-emerald" d="M 100 0 L 100 10 Q 100 16 110 16 L 190 16 Q 200 16 200 22 L 200 34" />
+            <path class="rail-accent" d="M 300 0 L 300 10 Q 300 16 290 16 L 210 16 Q 200 16 200 22 L 200 34" />
+          </svg>
+        </div>
+
+        <a
+          href={spec.bottom.href || '#'}
+          class="flow-node"
+          data-flow-detail={spec.bottom.detail}
+        >
+          {spec.bottom.tag && <span class="flow-tag">{spec.bottom.tag}</span>}
+          <div class="flow-node-body">
+            <div class="flow-node-label">{spec.bottom.label}</div>
+            {spec.bottom.sub && <div class="flow-node-sub">{spec.bottom.sub}</div>}
+          </div>
+        </a>
+      </div>
+    )}
+
+    {spec.kind === 'bitfield' && (
+      <div class="flow-bitfield">
+        <div class="flow-bits-grid">
+          {spec.fields.map((f: FlowBit, idx: number) => (
+            <button
+              type="button"
+              class:list={['flow-bit-cell', `tone-${f.tone}`, idx === 0 && 'is-active']}
+              style={`grid-column: span ${f.span};`}
+              data-flow-detail={f.detail}
+            >
+              <span class="bit-index">bit {f.bits}</span>
+              <span class="bit-code">{f.code}</span>
+              <span class="bit-name">{f.name}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    )}
+
+    {spec.kind === 'segments' && (
+      <div class="flow-segments">
+        {spec.layout === 'bar' && (
+          <div class="flow-seg-bar">
+            {spec.segments.map((seg: FlowSegment, idx: number) => (
+              <a
+                href={seg.href || '#'}
+                class:list={['flow-seg-slice', `tone-${seg.tone}`, idx === 0 && 'is-active']}
+                style={`width: ${seg.pct}%;`}
+                data-flow-detail={seg.detail}
+                title={`${seg.label}: ${seg.value}`}
+              >
+                <span class="seg-val">{seg.value}</span>
+              </a>
+            ))}
+          </div>
+        )}
+        <div class="flow-seg-list">
+          {spec.segments.map((seg: FlowSegment, idx: number) => (
+            <a
+              href={seg.href || '#'}
+              class:list={['flow-seg-row', `tone-${seg.tone}`, idx === 0 && 'is-active']}
+              data-flow-detail={seg.detail}
+            >
+              <span class="seg-dot" aria-hidden="true" />
+              <span class="seg-label">{seg.label}</span>
+              <span class="seg-meta">{seg.value}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    )}
+
+    <div class="flow-readout" data-flow-readout>{initialDetail}</div>
+  </figure>
+)}

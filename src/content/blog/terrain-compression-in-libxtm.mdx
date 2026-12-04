@@ -5,6 +5,8 @@ pubDate: 2026-07-20
 tags: ["Compression", "C++20", "Geospatial", "GDAL", "Algorithms", "libxtm"]
 ---
 
+import FlowDiagram from '../../components/FlowDiagram.astro';
+
 Digital Elevation Models (DEMs) and high-resolution planetary terrain datasets are among the heaviest assets in geospatial engineering and aerospace simulation. High-resolution satellite radar (like 30-meter SRTM) or airborne LiDAR scans easily generate GeoTIFF rasters spanning tens to hundreds of gigabytes.
 
 In real-time flight simulators and geospatial visualization systems, these datasets present two conflicting constraints:
@@ -20,30 +22,7 @@ To solve this, I engineered **libxtm**—a C++20 library and CLI utility with a 
 
 The end-to-end compression pipeline transforms raw, heterogeneous GeoTIFF rasters into compact, indexed `.xtm` containers through a unified worker pipeline:
 
-```text
-GeoTIFF (GDAL) 
-   │
-   ▼
-[ Stage 0: Windowed Ingest & Quantization ]  ──► In-place Float64 to IntGrid
-   │
-   ▼
-[ Stage 1: NoData Inpainting ]               ──► 4-neighbor ring BFS filling
-   │
-   ▼
-[ Stage 2: Superblock Slicing (512×512) ]    ──► parallel_for_superblocks pool
-   │
-   ▼
-[ Stage 3: Rate-Cost Quadtree Partition ]   ──► Recursive 512×512 → 64×64 split
-   │
-   ▼
-[ Stage 4: Predictor Selection (6 Models) ]  ──► Cost-driven lowest entropy model
-   │
-   ▼
-[ Stage 5: Entropy & Range Coding ]          ──► Adaptive context arithmetic coding
-   │
-   ▼
-.xtm Binary Container (Header + Block Index + CRC32 Payloads)
-```
+<FlowDiagram id="libxtm-pipeline" />
 
 ---
 
@@ -138,15 +117,7 @@ The standout capability of the `.xtm` format is true **random-access Region-of-I
 
 The file layout places a lightweight header and spatial block index at the front of the container:
 
-```text
-┌─────────────────────────────────────────────────────────────┐
-│ Header: Magic 'XTM\x02', Dimensions, Scale, Geotransform, WKT │
-├─────────────────────────────────────────────────────────────┤
-│ Block Index: [ BlockID, BoundingBox(x,y,w,h), Offset, CRC32 ] │
-├─────────────────────────────────────────────────────────────┤
-│ Compressed Payload Data Blocks ...                          │
-└─────────────────────────────────────────────────────────────┘
-```
+<FlowDiagram id="xtm-container" />
 
 When an aerospace simulation queries a local terrain patch (e.g. bounding box $[x, y, w, h]$), the decoder performs a fast bounding-box intersection against the spatial index. It seeks directly to the relevant chunk offsets and decompresses *only* the matching 64&times;64 blocks:
 

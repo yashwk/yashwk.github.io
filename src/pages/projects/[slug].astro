@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { getCollection, render } from 'astro:content';
+import ProjectIcon from '../../components/ProjectIcon.astro';
 
 export async function getStaticPaths() {
   const allProjects = await getCollection('projects');
@@ -36,14 +37,14 @@ const otherProjects = allProjects.filter((p) => p.id !== project.id);
   </nav>
 
   <header class="project-detail-hero">
-    <img
-      src={project.data.icon}
+    <ProjectIcon
+      id={project.id}
+      icon={project.data.icon}
       alt={`${project.data.name} Logo`}
       class="project-hero-icon"
-      width="64"
-      height="64"
+      size={64}
       loading="eager"
-      transition:name={`project-icon-${project.id}`}
+      transitionName={`project-icon-${project.id}`}
     />
     <div class="project-hero-content">
       <h1 class="project-hero-title" transition:name={`project-title-${project.id}`}>{project.data.name}</h1>
