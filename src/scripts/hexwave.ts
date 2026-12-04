@@ -1,4 +1,4 @@
-const HEX_RADIUS = 18;
+const HEX_RADIUS = 15;
 const SQRT3 = 1.73205080757;
 const WAVE_C2 = 0.24;
 const WAVE_DAMP = 0.954;
@@ -387,7 +387,7 @@ class HexWaveEngine {
       }
 
       if (energy >= 0.015) {
-        const innerR = (HEX_RADIUS - 2.2) * (0.68 + Math.min(0.28, energy * 0.28));
+        const innerR = (HEX_RADIUS - 1.8) * (0.68 + Math.min(0.28, energy * 0.28));
         ctx.beginPath();
         this.traceHex(ctx, px[i], py[i], innerR);
 
