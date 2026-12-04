@@ -1,51 +1,176 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { getCollection } from 'astro:content';
+
+const projects = (await getCollection('projects')).sort(
+  (a, b) => (a.data.order ?? 0) - (b.data.order ?? 0)
+);
+const posts = (await getCollection('blog')).sort(
+  (a, b) => b.data.pubDate.getTime() - a.data.pubDate.getTime()
+);
+
+const knownRoutes = [
+  { href: '/', label: 'Home', kind: 'CORE' },
+  { href: '/projects/', label: 'All Projects', kind: 'INDEX' },
+  { href: '/blog/', label: 'All Writing', kind: 'INDEX' },
+  ...projects.map((p) => ({
+    href: `/projects/${p.id}/`,
+    label: p.data.name,
+    kind: 'PROJ',
+  })),
+  ...posts.map((p) => ({
+    href: `/blog/${p.id}/`,
+    label: p.data.title,
+    kind: 'POST',
+  })),
+];
 ---
 
 <BaseLayout
   title="404 - Page Not Found"
   description="The requested page could not be found."
 >
-  <div style="min-height: 55vh; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 1.25rem 0 2rem;">
-    <span style="font-family: var(--font-mono); font-size: 0.9rem; color: var(--accent-hover); background: var(--accent-soft); border: 1px solid var(--accent-border); padding: 0.2rem 0.6rem; border-radius: 4px; margin-bottom: 1rem;">
-      ERROR 404 // SIGNAL OFF-COURSE
-    </span>
-    <h1 style="font-size: 2.15rem; font-weight: 700; color: #ffffff; margin-bottom: 0.65rem;">
-      Lost Trajectory
-    </h1>
-    <p style="color: var(--text-muted); font-size: 1rem; line-height: 1.6; max-width: 560px; margin-bottom: 0.5rem;">
-      The requested route is outside tracked airspace. Steer the drifting telemetry blip into a landing beacon below or take a direct jump.
+  <div class="lost-page">
+    <div class="lost-header-row">
+      <span class="lost-badge">ERROR 404 // SIGNAL OFF-COURSE</span>
+      <code class="lost-req-path" id="lost-req-path">ROUTE: /unknown</code>
+    </div>
+
+    <h1 class="lost-title">Lost Trajectory</h1>
+    <p class="lost-subtitle">
+      No telemetry locked at this coordinate. Steer the dart into a recovery beacon (hold click or
+      <code>Space</code> for afterburner), or jump straight back on course.
     </p>
+
+    <div class="lost-suggestion" id="lost-suggestion" hidden>
+      <span class="lost-suggestion-label">NEAREST MATCH</span>
+      <a href="/" id="lost-suggestion-link" class="lost-suggestion-link">
+        <span id="lost-suggestion-title">Home</span>
+        <code id="lost-suggestion-href">/</code>
+      </a>
+    </div>
 
     <div class="lost-scope" aria-label="Interactive trajectory recovery radar">
       <div class="lost-scope-hud">
-        <span id="lost-telemetry">HDG 042° // VEL 1.4u</span>
+        <span id="lost-telemetry">HDG 042° // VEL 1.4u // RNG ---</span>
         <span id="lost-status" class="lost-scope-status">STATUS: DRIFTING</span>
       </div>
       <div class="lost-scope-canvas-wrap">
-        <canvas id="lost-radar-canvas"></canvas>
+        <canvas id="lost-radar-canvas" tabindex="0"></canvas>
       </div>
       <div class="lost-scope-hint">
-        <span>move pointer to steer vector · click when locked to jump</span>
+        <span>steer: pointer or arrows · boost: hold click / space · jump: click on lock or [1-3]</span>
         <button type="button" class="lost-reset-btn" id="lost-reset-btn">[reset vector]</button>
       </div>
     </div>
 
-    <div style="display: flex; gap: 0.9rem; flex-wrap: wrap; align-items: center;">
-      <a href="/" class="btn-primary lost-target-cta" data-waypoint="home" style="padding: 0.55rem 1.1rem;">
-        &larr; Return to Home
+    <div class="lost-actions">
+      <a href="/" class="btn-primary lost-target-cta" data-waypoint="home">
+        &larr; Return to Home <kbd class="lost-kbd">1</kbd>
       </a>
-      <a href="/projects/" class="btn-secondary lost-target-cta" data-waypoint="projects" style="padding: 0.55rem 1.1rem;">
-        Browse Projects
+      <a href="/projects/" class="btn-secondary lost-target-cta" data-waypoint="projects">
+        Browse Projects <kbd class="lost-kbd">2</kbd>
       </a>
-      <a href="/blog/" class="btn-secondary lost-target-cta" data-waypoint="blog" style="padding: 0.55rem 1.1rem;">
-        Read Writing
+      <a href="/blog/" class="btn-secondary lost-target-cta" data-waypoint="blog">
+        Read Writing <kbd class="lost-kbd">3</kbd>
       </a>
     </div>
+
+    <section class="lost-directory" aria-label="Tracked routes">
+      <div class="lost-directory-head">
+        <span>TRACKED ROUTES</span>
+        <span>{knownRoutes.length} ENDPOINTS</span>
+      </div>
+      <ul class="lost-route-grid">
+        {knownRoutes.map((route) => (
+          <li>
+            <a href={route.href} class="lost-route-chip">
+              <span class="lost-route-kind">{route.kind}</span>
+              <span class="lost-route-name">{route.label}</span>
+              <code class="lost-route-href">{route.href}</code>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
   </div>
 
+  <script id="lost-routes-data" type="application/json" set:html={JSON.stringify(knownRoutes)} />
+
   <script>
+    interface RouteEntry {
+      href: string;
+      label: string;
+      kind: string;
+    }
+
+    function scoreRouteMatch(query: string, route: RouteEntry): number {
+      const q = query.toLowerCase().replace(/^\/+|\/+$/g, '');
+      if (!q) return 0;
+      const tokens = q.split(/[^a-z0-9]+/).filter(Boolean);
+      const hay = `${route.href} ${route.label}`.toLowerCase();
+
+      let score = 0;
+      if (hay.includes(q)) score += 100;
+      for (const tok of tokens) {
+        if (hay.includes(tok)) {
+          score += 24 + tok.length * 2;
+        } else {
+          // Bigram overlap tolerance for typos like "strkeengine" or "mosiac"
+          let hits = 0;
+          for (let i = 0; i < tok.length - 1; i++) {
+            if (hay.includes(tok.slice(i, i + 2))) hits++;
+          }
+          if (tok.length > 2) score += (hits / (tok.length - 1)) * 18;
+        }
+      }
+      if (q.startsWith('blog') && route.href.startsWith('/blog/')) score += 12;
+      if (q.startsWith('proj') && route.href.startsWith('/projects/')) score += 12;
+      return score;
+    }
+
+    function setupLostRouteSuggestion() {
+      const pathEl = document.getElementById('lost-req-path');
+      const box = document.getElementById('lost-suggestion');
+      const link = document.getElementById('lost-suggestion-link') as HTMLAnchorElement | null;
+      const titleEl = document.getElementById('lost-suggestion-title');
+      const hrefEl = document.getElementById('lost-suggestion-href');
+      const rawJson = document.getElementById('lost-routes-data')?.textContent;
+
+      const reqPath = window.location.pathname || '/';
+      if (pathEl) pathEl.textContent = `ROUTE: ${reqPath}`;
+      if (!box || !link || !titleEl || !hrefEl || !rawJson) return;
+
+      let routes: RouteEntry[] = [];
+      try {
+        routes = JSON.parse(rawJson);
+      } catch {
+        return;
+      }
+
+      let best: RouteEntry | null = null;
+      let bestScore = 8;
+      for (const r of routes) {
+        const s = scoreRouteMatch(reqPath, r);
+        if (s > bestScore) {
+          bestScore = s;
+          best = r;
+        }
+      }
+
+      if (best) {
+        link.href = best.href;
+        titleEl.textContent = best.label;
+        hrefEl.textContent = best.href;
+        box.hidden = false;
+      } else {
+        box.hidden = true;
+      }
+    }
+
     function setupLostRadar() {
+      setupLostRouteSuggestion();
+
       const canvas = document.getElementById('lost-radar-canvas') as HTMLCanvasElement | null;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
@@ -57,9 +182,9 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       const targets = [
-        { id: 'home', label: '01 // HOME', nx: 0.2, ny: 0.34, href: '/' },
-        { id: 'projects', label: '02 // PROJECTS', nx: 0.56, ny: 0.28, href: '/projects/' },
-        { id: 'blog', label: '03 // WRITING', nx: 0.78, ny: 0.68, href: '/blog/' },
+        { id: 'home', label: '01 // HOME', nx: 0.2, ny: 0.34, ping: 0 },
+        { id: 'projects', label: '02 // PROJECTS', nx: 0.52, ny: 0.27, ping: 0 },
+        { id: 'blog', label: '03 // WRITING', nx: 0.74, ny: 0.7, ping: 0 },
       ];
 
       let width = 0;
@@ -67,14 +192,17 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       let dpr = 1;
       let rafId = 0;
       let sweepAngle = 0;
+      let prevSweep = 0;
+      let lockPulse = 0;
 
-      const pointer = { x: 0, y: 0, active: false };
+      const pointer = { x: 0, y: 0, active: false, boost: false };
+      const keysHeld = new Set<string>();
       const blip = {
         x: 120,
         y: 190,
-        vx: 1.15,
+        vx: 1.25,
         vy: -0.7,
-        trail: [] as Array<{ x: number; y: number }>,
+        trail: [] as Array<{ x: number; y: number; boost: boolean }>,
       };
       let lockedId: string | null = null;
 
@@ -83,17 +211,17 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         const rect = canvas.getBoundingClientRect();
         dpr = Math.min(2, window.devicePixelRatio || 1);
         width = Math.max(240, rect.width);
-        height = Math.max(200, rect.height);
+        height = Math.max(220, rect.height);
         canvas.width = Math.round(width * dpr);
         canvas.height = Math.round(height * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
 
       function resetTrajectory() {
-        blip.x = width * 0.24;
-        blip.y = height * 0.74;
-        blip.vx = 1.15;
-        blip.vy = -0.68;
+        blip.x = width * 0.22;
+        blip.y = height * 0.76;
+        blip.vx = 1.2;
+        blip.vy = -0.65;
         blip.trail = [];
         updateLock(null);
       }
@@ -106,6 +234,13 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         });
       }
 
+      function jumpToWaypoint(id: string) {
+        const link = document.querySelector<HTMLAnchorElement>(
+          `a.lost-target-cta[data-waypoint="${id}"]`
+        );
+        link?.click();
+      }
+
       function drawStaticFrame() {
         if (!ctx) return;
         ctx.clearRect(0, 0, width, height);
@@ -114,32 +249,70 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         const cy = height * 0.5;
         const maxR = Math.min(width, height) * 0.44;
 
-        // Concentric radar range rings
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+        // Subtle radar range rings & outer bearing ticks
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.075)';
         ctx.lineWidth = 1;
-        for (const scale of [0.38, 0.7, 1.0]) {
+        for (const scale of [0.36, 0.68, 1.0]) {
           ctx.beginPath();
           ctx.arc(cx, cy, maxR * scale, 0, Math.PI * 2);
           ctx.stroke();
         }
 
+        for (let deg = 0; deg < 360; deg += 15) {
+          const rad = (deg * Math.PI) / 180;
+          const major = deg % 90 === 0;
+          const inner = maxR * (major ? 0.92 : 0.96);
+          ctx.strokeStyle = major ? 'rgba(90, 161, 242, 0.28)' : 'rgba(255, 255, 255, 0.08)';
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(rad) * inner, cy + Math.sin(rad) * inner);
+          ctx.lineTo(cx + Math.cos(rad) * maxR, cy + Math.sin(rad) * maxR);
+          ctx.stroke();
+        }
+
         // Crosshair axes
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
         ctx.beginPath();
-        ctx.moveTo(cx - maxR * 1.15, cy);
-        ctx.lineTo(cx + maxR * 1.15, cy);
+        ctx.moveTo(cx - maxR * 1.18, cy);
+        ctx.lineTo(cx + maxR * 1.18, cy);
         ctx.moveTo(cx, cy - maxR * 1.1);
         ctx.lineTo(cx, cy + maxR * 1.1);
         ctx.stroke();
 
-        // Sweeping beam
+        // Cardinal degree markers
+        ctx.font = '10px "JetBrains Mono Variable", monospace';
+        ctx.fillStyle = 'rgba(143, 150, 163, 0.48)';
+        ctx.textAlign = 'center';
+        ctx.fillText('000', cx, cy - maxR - 5);
+        ctx.fillText('180', cx, cy + maxR + 11);
+        ctx.textAlign = 'left';
+        ctx.fillText('090', cx + maxR + 5, cy + 3);
+        ctx.textAlign = 'right';
+        ctx.fillText('270', cx - maxR - 5, cy + 3);
+        ctx.textAlign = 'left';
+
+        // Phosphor trailing sweep wedge
         if (!reduced) {
-          const sx = cx + Math.cos(sweepAngle) * maxR * 1.18;
-          const sy = cy + Math.sin(sweepAngle) * maxR * 1.18;
+          const wedgeSpan = 0.72;
+          const slices = 10;
+          for (let s = 0; s < slices; s++) {
+            const a0 = sweepAngle - ((s + 1) / slices) * wedgeSpan;
+            const a1 = sweepAngle - (s / slices) * wedgeSpan;
+            const alpha = (1 - s / slices) * 0.09;
+            ctx.fillStyle = `rgba(90, 161, 242, ${alpha.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.arc(cx, cy, maxR * 1.15, a0, a1);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          const sx = cx + Math.cos(sweepAngle) * maxR * 1.15;
+          const sy = cy + Math.sin(sweepAngle) * maxR * 1.15;
           const grad = ctx.createLinearGradient(cx, cy, sx, sy);
-          grad.addColorStop(0, 'rgba(90, 161, 242, 0.24)');
-          grad.addColorStop(1, 'rgba(90, 161, 242, 0)');
+          grad.addColorStop(0, 'rgba(118, 177, 244, 0.5)');
+          grad.addColorStop(1, 'rgba(90, 161, 242, 0.04)');
           ctx.strokeStyle = grad;
-          ctx.lineWidth = 2;
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.moveTo(cx, cy);
           ctx.lineTo(sx, sy);
@@ -153,26 +326,50 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           const ty = t.ny * height;
           const isLocked = lockedId === t.id;
 
-          ctx.strokeStyle = isLocked ? 'rgba(118, 177, 244, 0.95)' : 'rgba(90, 161, 242, 0.42)';
-          ctx.lineWidth = isLocked ? 1.8 : 1;
-          ctx.beginPath();
-          ctx.arc(tx, ty, isLocked ? 22 : 16, 0, Math.PI * 2);
-          ctx.stroke();
+          if (t.ping > 0.02) {
+            const pingR = 16 + (1 - t.ping) * 20;
+            ctx.strokeStyle = `rgba(118, 177, 244, ${(t.ping * 0.55).toFixed(2)})`;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(tx, ty, pingR, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          if (isLocked) {
+            // Rotating intercept diamond around locked target
+            const rLock = 20 + Math.sin(lockPulse) * 2;
+            ctx.save();
+            ctx.translate(tx, ty);
+            ctx.rotate(lockPulse * 0.6);
+            ctx.strokeStyle = 'rgba(186, 230, 253, 0.9)';
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(-rLock * 0.7, -rLock * 0.7, rLock * 1.4, rLock * 1.4);
+            ctx.restore();
+          } else {
+            ctx.strokeStyle = 'rgba(90, 161, 242, 0.44)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(tx, ty, 15, 0, Math.PI * 2);
+            ctx.stroke();
+          }
 
           ctx.fillStyle = isLocked ? '#ffffff' : '#5aa1f2';
           ctx.beginPath();
-          ctx.arc(tx, ty, isLocked ? 4.5 : 3.2, 0, Math.PI * 2);
+          ctx.arc(tx, ty, isLocked ? 4.4 : 3.2, 0, Math.PI * 2);
           ctx.fill();
 
+          const alignRight = tx > width * 0.62;
+          ctx.textAlign = alignRight ? 'right' : 'left';
           ctx.fillStyle = isLocked ? '#ffffff' : '#8f96a3';
-          ctx.fillText(t.label, tx + 22, ty + 4);
+          ctx.fillText(t.label, alignRight ? tx - 20 : tx + 20, ty + 4);
         }
+        ctx.textAlign = 'left';
 
         // Guidance vector toward cursor
         if (pointer.active) {
           ctx.save();
           ctx.setLineDash([4, 5]);
-          ctx.strokeStyle = 'rgba(118, 177, 244, 0.45)';
+          ctx.strokeStyle = pointer.boost ? 'rgba(147, 197, 253, 0.65)' : 'rgba(118, 177, 244, 0.42)';
           ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.moveTo(blip.x, blip.y);
@@ -180,54 +377,104 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           ctx.stroke();
           ctx.restore();
 
-          ctx.strokeStyle = 'rgba(118, 177, 244, 0.7)';
+          ctx.strokeStyle = 'rgba(118, 177, 244, 0.75)';
+          ctx.lineWidth = 1.1;
           ctx.beginPath();
-          ctx.arc(pointer.x, pointer.y, 7, 0, Math.PI * 2);
+          ctx.arc(pointer.x, pointer.y, pointer.boost ? 9 : 6.5, 0, Math.PI * 2);
           ctx.stroke();
         }
 
         // Blip trail
         for (let i = 0; i < blip.trail.length; i++) {
           const pt = blip.trail[i];
-          const alpha = ((i + 1) / blip.trail.length) * 0.55;
-          ctx.fillStyle = `rgba(90, 161, 242, ${alpha.toFixed(2)})`;
+          const alpha = ((i + 1) / blip.trail.length) * (pt.boost ? 0.75 : 0.5);
+          ctx.fillStyle = pt.boost
+            ? `rgba(147, 197, 253, ${alpha.toFixed(2)})`
+            : `rgba(90, 161, 242, ${alpha.toFixed(2)})`;
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 2, 0, Math.PI * 2);
+          ctx.arc(pt.x, pt.y, pt.boost ? 2.4 : 1.8, 0, Math.PI * 2);
           ctx.fill();
         }
 
-        // Primary blip
+        // Velocity-aligned guidance dart
+        const hdgRad = Math.atan2(blip.vy, blip.vx);
+        ctx.save();
+        ctx.translate(blip.x, blip.y);
+        ctx.rotate(hdgRad);
+
+        // Exhaust cone on boost
+        if (pointer.boost || keysHeld.has(' ')) {
+          ctx.fillStyle = 'rgba(147, 197, 253, 0.75)';
+          ctx.beginPath();
+          ctx.moveTo(-6, -2.5);
+          ctx.lineTo(-14, 0);
+          ctx.lineTo(-6, 2.5);
+          ctx.closePath();
+          ctx.fill();
+        }
+
         ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#5aa1f2';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.arc(blip.x, blip.y, 4.2, 0, Math.PI * 2);
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-6, -4.8);
+        ctx.lineTo(-3.2, 0);
+        ctx.lineTo(-6, 4.8);
+        ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = 'rgba(90, 161, 242, 0.75)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(blip.x, blip.y, 9, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.restore();
       }
 
       function step() {
-        sweepAngle = (sweepAngle + 0.025) % (Math.PI * 2);
+        prevSweep = sweepAngle;
+        sweepAngle = (sweepAngle + 0.026) % (Math.PI * 2);
+        lockPulse += 0.06;
 
-        if (pointer.active) {
+        const cx = width * 0.5;
+        const cy = height * 0.5;
+        for (const t of targets) {
+          const ang = ((Math.atan2(t.ny * height - cy, t.nx * width - cx) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+          const crossed =
+            prevSweep <= sweepAngle
+              ? ang >= prevSweep && ang <= sweepAngle
+              : ang >= prevSweep || ang <= sweepAngle;
+          if (crossed) t.ping = 1;
+          else t.ping = Math.max(0, t.ping - 0.024);
+        }
+
+        const boostActive = pointer.boost || keysHeld.has(' ');
+        const targetSpeed = boostActive ? 4.1 : 2.3;
+
+        // Keyboard manual steer (Arrow keys / WASD)
+        let kx = 0;
+        let ky = 0;
+        if (keysHeld.has('ArrowLeft') || keysHeld.has('a')) kx -= 1;
+        if (keysHeld.has('ArrowRight') || keysHeld.has('d')) kx += 1;
+        if (keysHeld.has('ArrowUp') || keysHeld.has('w')) ky -= 1;
+        if (keysHeld.has('ArrowDown') || keysHeld.has('s')) ky += 1;
+
+        if (kx !== 0 || ky !== 0) {
+          const kd = Math.hypot(kx, ky) || 1;
+          blip.vx = blip.vx * 0.9 + (kx / kd) * targetSpeed * 0.1;
+          blip.vy = blip.vy * 0.9 + (ky / kd) * targetSpeed * 0.1;
+        } else if (pointer.active) {
           const dx = pointer.x - blip.x;
           const dy = pointer.y - blip.y;
           const dist = Math.hypot(dx, dy) || 1;
-          blip.vx = blip.vx * 0.94 + (dx / dist) * 2.5 * 0.06;
-          blip.vy = blip.vy * 0.94 + (dy / dist) * 2.5 * 0.06;
+          const blend = boostActive ? 0.1 : 0.065;
+          blip.vx = blip.vx * (1 - blend) + (dx / dist) * targetSpeed * blend;
+          blip.vy = blip.vy * (1 - blend) + (dy / dist) * targetSpeed * blend;
         } else {
-          // Slight speed floor during idle drift
           const spd = Math.hypot(blip.vx, blip.vy) || 1;
-          blip.vx = (blip.vx / spd) * Math.max(1.05, Math.min(2.1, spd));
-          blip.vy = (blip.vy / spd) * Math.max(1.05, Math.min(2.1, spd));
+          blip.vx = (blip.vx / spd) * Math.max(1.15, Math.min(2.2, spd * 0.995));
+          blip.vy = (blip.vy / spd) * Math.max(1.15, Math.min(2.2, spd * 0.995));
         }
 
         blip.x += blip.vx;
         blip.y += blip.vy;
 
-        // Soft containment bounce
         if (blip.x < 14 || blip.x > width - 14) {
           blip.vx *= -1;
           blip.x = Math.max(14, Math.min(width - 14, blip.x));
@@ -237,32 +484,34 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           blip.y = Math.max(14, Math.min(height - 14, blip.y));
         }
 
-        blip.trail.push({ x: blip.x, y: blip.y });
-        if (blip.trail.length > 20) blip.trail.shift();
+        blip.trail.push({ x: blip.x, y: blip.y, boost: boostActive });
+        if (blip.trail.length > 26) blip.trail.shift();
 
-        // Check orbital beacon capture
         let nearest: (typeof targets)[number] | null = null;
         let nearestDist = Infinity;
         for (const t of targets) {
           const d = Math.hypot(t.nx * width - blip.x, t.ny * height - blip.y);
-          if (d < 34 && d < nearestDist) {
+          if (d < nearestDist) {
             nearestDist = d;
             nearest = t;
           }
         }
-        updateLock(nearest ? nearest.id : null);
+        const captured = nearest && nearestDist < 34 ? nearest : null;
+        updateLock(captured ? captured.id : null);
 
         const hdg = ((Math.atan2(blip.vy, blip.vx) * 180) / Math.PI + 450) % 360;
         const vel = Math.hypot(blip.vx, blip.vy);
         if (telemetryEl) {
-          telemetryEl.textContent = `HDG ${String(Math.round(hdg)).padStart(3, '0')}° // VEL ${vel.toFixed(1)}u`;
+          telemetryEl.textContent = `HDG ${String(Math.round(hdg)).padStart(3, '0')}° // VEL ${vel.toFixed(1)}u // RNG ${Math.round(nearestDist)}px`;
         }
         if (statusEl) {
-          statusEl.textContent = nearest
-            ? `VECTOR LOCK: ${nearest.label} [CLICK TO JUMP]`
-            : pointer.active
-              ? 'STATUS: GUIDED INTERCEPT'
-              : 'STATUS: DRIFTING';
+          statusEl.textContent = captured
+            ? `VECTOR LOCK: ${captured.label} [CLICK TO JUMP]`
+            : boostActive
+              ? 'STATUS: AFTERBURNER INTERCEPT'
+              : pointer.active
+                ? 'STATUS: GUIDED INTERCEPT'
+                : 'STATUS: DRIFTING';
         }
 
         drawStaticFrame();
@@ -285,28 +534,70 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
       canvas.addEventListener('pointerdown', (e) => {
         updatePointer(e.clientX, e.clientY);
+        pointer.boost = true;
         if (lockedId) {
-          const link = document.querySelector<HTMLAnchorElement>(`a.lost-target-cta[data-waypoint="${lockedId}"]`);
-          link?.click();
+          jumpToWaypoint(lockedId);
           return;
         }
-        // Direct click on a waypoint circle also jumps
         for (const t of targets) {
           const d = Math.hypot(t.nx * width - pointer.x, t.ny * height - pointer.y);
           if (d < 26) {
-            const link = document.querySelector<HTMLAnchorElement>(`a.lost-target-cta[data-waypoint="${t.id}"]`);
-            link?.click();
+            jumpToWaypoint(t.id);
             return;
           }
         }
       });
 
+      const onPointerUp = () => {
+        pointer.boost = false;
+      };
+      window.addEventListener('pointerup', onPointerUp);
+
       canvas.addEventListener('pointerleave', () => {
         pointer.active = false;
+        pointer.boost = false;
       });
 
       canvas.addEventListener('dblclick', resetTrajectory);
       resetBtn?.addEventListener('click', resetTrajectory);
+
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        if (e.key === '1') {
+          jumpToWaypoint('home');
+          return;
+        }
+        if (e.key === '2') {
+          jumpToWaypoint('projects');
+          return;
+        }
+        if (e.key === '3') {
+          jumpToWaypoint('blog');
+          return;
+        }
+        if (
+          e.key === ' ' ||
+          e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight'
+        ) {
+          if (document.activeElement === canvas) {
+            e.preventDefault();
+          }
+          keysHeld.add(e.key);
+        } else if ('wasd'.includes(e.key.toLowerCase()) && document.activeElement === canvas) {
+          keysHeld.add(e.key.toLowerCase());
+        }
+      };
+
+      const onKeyUp = (e: KeyboardEvent) => {
+        keysHeld.delete(e.key);
+        keysHeld.delete(e.key.toLowerCase());
+      };
+
+      document.addEventListener('keydown', onKeyDown);
+      document.addEventListener('keyup', onKeyUp);
 
       const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
       ro?.observe(canvas);
@@ -323,6 +614,9 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         () => {
           if (rafId) cancelAnimationFrame(rafId);
           ro?.disconnect();
+          window.removeEventListener('pointerup', onPointerUp);
+          document.removeEventListener('keydown', onKeyDown);
+          document.removeEventListener('keyup', onKeyUp);
         },
         { once: true }
       );
