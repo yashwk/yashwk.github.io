@@ -393,6 +393,39 @@ function triggerFullTelemetryWave(toastLabel?: string) {
   if (toastLabel) flashToast(toastLabel);
 }
 
+function toggleAudioMode(state: TelemetryState) {
+  state.audioArmed = !state.audioArmed;
+  if (state.audioArmed) {
+    ensureAudioCtx(state);
+    playAudioTone('arm');
+    flashToast('AUDIO // ARMED [M]');
+  } else {
+    playAudioTone('mute');
+    flashToast('AUDIO // MUTED');
+  }
+}
+
+function openPaletteLazy(tab: 'search' | 'keymap', state: TelemetryState) {
+  void import('./palette').then(({ openTelemetryPalette }) => {
+    openTelemetryPalette(tab, {
+      getModeStates: () => ({
+        radar: state.radarActive,
+        crosshair: state.crosshairActive,
+        contrail: state.contrailActive,
+        audio: state.audioArmed,
+      }),
+      runAction: (id: string) => {
+        if (id === 'radar') setRadarMode(!state.radarActive);
+        else if (id === 'crosshair') setCrosshairMode(!state.crosshairActive);
+        else if (id === 'contrail') setContrailMode(!state.contrailActive);
+        else if (id === 'audio') toggleAudioMode(state);
+        else if (id === 'wave') triggerFullTelemetryWave('SIGNAL // FULL SWEEP');
+        else if (id === 'orbit') triggerOrbitMode(state);
+      },
+    });
+  });
+}
+
 function refreshCardRects(state: TelemetryState) {
   const els = document.querySelectorAll<HTMLElement>(
     '.project-card, .post-item, .flow-diagram, .prose pre, .article-nav-card'
@@ -1391,10 +1424,10 @@ function resolveEventTarget(target: EventTarget | null): Element | null {
 }
 
 function isVectorEligible(target: Element | null): boolean {
-  if (!target) return false;
+  if (!target || document.documentElement.classList.contains('palette-open')) return false;
   if (target.closest('#media-lightbox') && !target.closest('#media-lightbox-stage')) return false;
   return !target.closest(
-    '.lost-scope, canvas, button, summary, input, textarea, select, [contenteditable="true"], .copy-btn, .code-copy-btn, .flow-expand-btn, [data-flow-detail]'
+    '#telemetry-palette, #palette-trigger, .lost-scope, canvas, button, summary, input, textarea, select, [contenteditable="true"], .copy-btn, .code-copy-btn, .flow-expand-btn, [data-flow-detail]'
   );
 }
 
@@ -1402,8 +1435,9 @@ function isHoldEligible(target: Element | null): boolean {
   if (!target) return false;
   return (
     !document.documentElement.classList.contains('lightbox-open') &&
+    !document.documentElement.classList.contains('palette-open') &&
     !target.closest(
-      'a, button, summary, input, textarea, select, canvas, [data-flow-detail], .copy-btn, .code-copy-btn, .flow-expand-btn, .katex-display, .prose img, #media-lightbox, .lost-scope'
+      'a, button, summary, input, textarea, select, canvas, [data-flow-detail], .copy-btn, .code-copy-btn, .flow-expand-btn, .katex-display, .prose img, #media-lightbox, #telemetry-palette, .lost-scope'
     )
   );
 }
@@ -1887,6 +1921,11 @@ function bindGlobalListeners() {
     const target = resolveEventTarget(e.target);
     if (!target) return;
 
+    if (target.closest('#palette-trigger')) {
+      openPaletteLazy('search', state);
+      return;
+    }
+
     if (target.closest('[data-lightbox-close]')) {
       closeMediaLightbox();
       return;
@@ -2029,6 +2068,9 @@ function bindGlobalListeners() {
     clearHoldCharge(state);
     clearVectorRuler(state);
     closeMediaLightbox(false);
+    if (document.documentElement.classList.contains('palette-open')) {
+      void import('./palette').then(({ closeTelemetryPalette }) => closeTelemetryPalette());
+    }
   });
 
   window.addEventListener('yash:hexpulse', (e) => {
@@ -2154,9 +2196,12 @@ function bindGlobalListeners() {
 
   document.addEventListener('keydown', (e) => {
     markActivity();
-    if (isEditableTarget(e.target)) return;
 
     if (e.key === 'Escape') {
+      if (document.documentElement.classList.contains('palette-open')) {
+        void import('./palette').then(({ closeTelemetryPalette }) => closeTelemetryPalette());
+        return;
+      }
       if (document.documentElement.classList.contains('lightbox-open')) {
         closeMediaLightbox();
         return;
@@ -2169,7 +2214,21 @@ function bindGlobalListeners() {
       return;
     }
 
+    if (isEditableTarget(e.target)) return;
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openPaletteLazy('search', state);
+      return;
+    }
+
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if ((e.key === '/' || e.key === '?') && !e.repeat) {
+        e.preventDefault();
+        openPaletteLazy(e.key === '?' ? 'keymap' : 'search', state);
+        return;
+      }
+
       const lower = e.key.toLowerCase();
 
       if (lower === 'r' && !e.repeat) {
@@ -2179,15 +2238,7 @@ function bindGlobalListeners() {
       } else if (lower === 'v' && !e.repeat) {
         setContrailMode(!state.contrailActive);
       } else if (lower === 'm' && !e.repeat) {
-        state.audioArmed = !state.audioArmed;
-        if (state.audioArmed) {
-          ensureAudioCtx(state);
-          playAudioTone('arm');
-          flashToast('AUDIO // ARMED [M]');
-        } else {
-          playAudioTone('mute');
-          flashToast('AUDIO // MUTED');
-        }
+        toggleAudioMode(state);
       }
 
       const normalized = e.key.length === 1 ? lower : e.key;

@@ -180,6 +180,13 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
     </main>
     <footer>
       <p>© {new Date().getFullYear()} Yashwanth</p>
+      <button
+        type="button"
+        id="palette-trigger"
+        class="footer-cmd-hint"
+        title="Command palette (/) and keymap (?)"
+        aria-label="Open command palette and shortcuts"
+      >[/] · [?]</button>
     </footer>
     <div id="media-lightbox" role="dialog" aria-modal="true" aria-label="Media preview" hidden>
       <div class="media-lightbox-backdrop" data-lightbox-close></div>
@@ -369,7 +376,7 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
             } else if (firstEvt.type === 'click') {
               const ce = firstEvt as MouseEvent;
               const t = ce.target as HTMLElement | null;
-              if (t && t.closest('.flow-expand-btn, .prose img, .copy-btn, .katex-display, .prose h2[id], .prose h3[id]')) {
+              if (t && t.closest('.flow-expand-btn, .prose img, .copy-btn, .katex-display, .prose h2[id], .prose h3[id], #palette-trigger')) {
                 t.click();
               }
             }
