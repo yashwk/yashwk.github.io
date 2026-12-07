@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import '@fontsource-variable/jetbrains-mono';
+import jetbrainsLatinWoff2 from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url';
 import { ClientRouter } from 'astro:transitions';
 import SiteNav from '../components/SiteNav.astro';
 
@@ -107,6 +108,7 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <meta name="theme-color" content="#101215" />
+    <link rel="preload" as="font" type="font/woff2" href={jetbrainsLatinWoff2} crossorigin />
     <link rel="canonical" href={canonicalURL} />
     <link rel="sitemap" href="/sitemap-index.xml" />
     <title>{title === "Yashwanth" ? title : `${title} | Yashwanth`}</title>
@@ -261,9 +263,14 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
       }
 
       document.addEventListener('astro:page-load', () => {
-        setupCodeCopyButtons();
         setupReadingProgress();
         initTelemetry();
+        const deferButtons = () => setupCodeCopyButtons();
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(deferButtons, { timeout: 200 });
+        } else {
+          setTimeout(deferButtons, 0);
+        }
       });
     </script>
   </body>

@@ -2139,18 +2139,20 @@ export function initTelemetry() {
   clearHoldCharge(state);
   closeMediaLightbox(false);
 
-  const waveCanvas = document.getElementById('hex-wave-canvas') as HTMLCanvasElement | null;
-  if (waveCanvas) {
-    getHexWave()?.mount(waveCanvas);
-  }
-
   if (!document.hidden && document.title !== TAB_LOST_TITLE) {
     state.savedTitle = document.title;
   }
   if (state.radarActive || state.faviconTimer !== 0) {
     setFaviconPulse(true);
   }
-  setupCardInteractions();
-  setupFlowDiagrams();
-  runFirstVisitBootResolve();
+
+  requestAnimationFrame(() => {
+    const waveCanvas = document.getElementById('hex-wave-canvas') as HTMLCanvasElement | null;
+    if (waveCanvas) {
+      getHexWave()?.mount(waveCanvas);
+    }
+    setupCardInteractions();
+    setupFlowDiagrams();
+    runFirstVisitBootResolve();
+  });
 }

@@ -6,7 +6,7 @@
   --border-hover: rgba(255, 255, 255, 0.3);
   --text: #dde2ea;
   --text-muted: #8f96a3;
-  --text-dim: #646b77;
+  --text-dim: #7e8695;
   --accent: #5aa1f2;
   --accent-hover: #76b1f4;
   --accent-soft: hsla(212, 85%, 65%, 0.13);
@@ -856,9 +856,7 @@ h2::before {
 
 .prose pre {
   position: relative;
-  background-color: var(--code-bg) !important;
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
+  background-color: rgba(20, 22, 27, 0.86) !important;
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 1.25rem;
@@ -878,8 +876,7 @@ h2::before {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  background: rgba(18, 19, 22, 0.78);
-  backdrop-filter: blur(8px);
+  background: rgba(16, 18, 21, 0.88);
   border: 1px solid var(--border);
   border-radius: 5px;
   padding: 0.2rem 0.55rem;
@@ -967,9 +964,7 @@ h2::before {
 
 .prose blockquote {
   border-left: 2px solid var(--accent);
-  background: var(--card-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
+  background: rgba(22, 24, 29, 0.82);
   padding: 0.75rem 1.05rem;
   border-radius: 0 8px 8px 0;
   color: var(--text-muted);
@@ -994,9 +989,7 @@ h2::before {
   scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--card-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
+  background: rgba(20, 22, 27, 0.84);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, var(--specular-alpha)), 0 8px 28px -8px rgba(0, 0, 0, 0.55);
 }
 
@@ -1385,9 +1378,7 @@ h2::before {
   padding: 0.85rem 1rem;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--card-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
+  background: rgba(20, 22, 27, 0.84);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, var(--specular-alpha));
   text-decoration: none !important;
   transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.2s ease;
@@ -1549,9 +1540,7 @@ h2::before {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  background-color: var(--card-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: rgba(22, 25, 30, 0.84);
   border: 1px solid var(--border);
   color: var(--text);
   padding: 0.45rem 0.95rem;
@@ -3204,6 +3193,17 @@ html.lightbox-open {
   width: 100%;
   margin: 0;
   background: rgba(12, 14, 18, 0.78);
+}
+
+@media (max-width: 640px) {
+  .project-card,
+  .post-item,
+  .flow-diagram,
+  .lost-scope {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: rgba(20, 22, 27, 0.88);
+  }
 }
 
 /* ==========================================================================
