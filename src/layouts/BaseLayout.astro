@@ -1,6 +1,5 @@
 ---
 import '../styles/global.css';
-import '@fontsource-variable/jetbrains-mono';
 import jetbrainsLatinWoff2 from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url';
 import { ClientRouter } from 'astro:transitions';
 import SiteNav from '../components/SiteNav.astro';
@@ -184,9 +183,44 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
     </div>
 
     <script>
-      import { initTelemetry } from '../scripts/telemetry';
+      let telemetryReady = false;
+      let telemetryPromise: Promise<void> | null = null;
+      const WAKE_EVENTS = ['pointermove', 'pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll', 'click'] as const;
+
+      function runBootScramble() {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        try {
+          if (sessionStorage.getItem('yash_booted')) return;
+          sessionStorage.setItem('yash_booted', '1');
+        } catch {
+          return;
+        }
+        const el =
+          document.querySelector<HTMLElement>('main > header .subtitle') ||
+          document.querySelector<HTMLElement>('main > header h1');
+        if (!el || el.children.length > 0) return;
+        const orig = el.textContent || '';
+        if (!orig.trim()) return;
+        const glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&*+=-/:';
+        let step = 0;
+        const timer = setInterval(() => {
+          const locked = Math.floor((step / 10) * orig.length);
+          let out = '';
+          for (let i = 0; i < orig.length; i++) {
+            const ch = orig[i];
+            out += ch === ' ' || i < locked ? ch : glyphs[Math.floor(Math.random() * glyphs.length)];
+          }
+          el.textContent = out;
+          if (++step > 10) {
+            clearInterval(timer);
+            el.textContent = orig;
+          }
+        }, 32);
+      }
+
       function setupCodeCopyButtons() {
         const preBlocks = document.querySelectorAll('.prose pre');
+        if (!preBlocks.length) return;
         preBlocks.forEach((pre) => {
           if (pre.querySelector('.code-copy-btn')) return;
 
@@ -262,14 +296,69 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
         updateProgress();
       }
 
+      function wakeTelemetry(firstEvt?: Event) {
+        if (telemetryReady) return;
+        for (const ev of WAKE_EVENTS) {
+          window.removeEventListener(ev, wakeTelemetry, true);
+        }
+        if (!telemetryPromise) {
+          telemetryPromise = import('../scripts/telemetry').then(({ initTelemetry }) => {
+            telemetryReady = true;
+            initTelemetry();
+            if (!firstEvt) return;
+            if (firstEvt.type === 'keydown') {
+              const ke = firstEvt as KeyboardEvent;
+              document.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                  key: ke.key,
+                  code: ke.code,
+                  ctrlKey: ke.ctrlKey,
+                  metaKey: ke.metaKey,
+                  altKey: ke.altKey,
+                  shiftKey: ke.shiftKey,
+                  repeat: ke.repeat,
+                  bubbles: true,
+                })
+              );
+            } else if (firstEvt.type === 'pointermove') {
+              const pe = firstEvt as PointerEvent;
+              document.dispatchEvent(
+                new PointerEvent('pointermove', {
+                  clientX: pe.clientX,
+                  clientY: pe.clientY,
+                  pointerType: pe.pointerType,
+                  pointerId: pe.pointerId,
+                  bubbles: true,
+                })
+              );
+            } else if (firstEvt.type === 'click') {
+              const ce = firstEvt as MouseEvent;
+              const t = ce.target as HTMLElement | null;
+              if (t && t.closest('.flow-expand-btn, .prose img, .copy-btn, .katex-display, .prose h2[id], .prose h3[id]')) {
+                t.click();
+              }
+            }
+          });
+        }
+      }
+
       document.addEventListener('astro:page-load', () => {
         setupReadingProgress();
-        initTelemetry();
-        const deferButtons = () => setupCodeCopyButtons();
-        if (typeof window.requestIdleCallback === 'function') {
-          window.requestIdleCallback(deferButtons, { timeout: 200 });
+        runBootScramble();
+        if (telemetryReady) {
+          void import('../scripts/telemetry').then(({ initTelemetry }) => initTelemetry());
         } else {
-          setTimeout(deferButtons, 0);
+          for (const ev of WAKE_EVENTS) {
+            window.addEventListener(ev, wakeTelemetry, { capture: true, passive: true, once: true });
+          }
+        }
+        if (document.querySelector('.prose pre')) {
+          const deferButtons = () => setupCodeCopyButtons();
+          if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(deferButtons, { timeout: 200 });
+          } else {
+            setTimeout(deferButtons, 0);
+          }
         }
       });
     </script>

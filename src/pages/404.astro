@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import '../styles/lost.css';
 import { getCollection } from 'astro:content';
 
 const projects = (await getCollection('projects')).sort(

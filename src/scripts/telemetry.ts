@@ -15,7 +15,6 @@ const KONAMI = [
 const KEY_WORDS = ['sweep', 'mosaic', 'stealth', 'lock', 'orbit'] as const;
 const SCRAMBLE_GLYPHS = '0123456789ABCDEF#%';
 const TAB_LOST_TITLE = 'signal lost // standby';
-const BOOT_SESSION_KEY = 'yash_booted';
 const CONTRAIL_POOL_SIZE = 18;
 const ACTIVE_FAVICON_DATA =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none'%3E%3Crect x='4' y='4' width='92' height='92' rx='22' fill='%23101215' stroke='%235aa1f2' stroke-width='3'/%3E%3Ccircle cx='50' cy='50' r='36' fill='%235aa1f2' fill-opacity='0.24'/%3E%3Cpolygon points='50,11 84,30.5 84,69.5 50,89 16,69.5 16,30.5' stroke='%2376b1f4' stroke-opacity='0.88' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpolygon points='17,19 35,19 50,47 40.5,53' fill='%235aa1f2' fill-opacity='0.55' stroke='%2393c5fd' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpolygon points='83,19 65,19 50,47 59.5,53' fill='%2376b1f4' stroke='%23ffffff' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpolygon points='40.5,53 50,47 50,84 40.5,77' fill='%233b82f6' fill-opacity='0.7' stroke='%2393c5fd' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpolygon points='59.5,53 50,47 50,84 59.5,77' fill='%2376b1f4' stroke='%23e0f2fe' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpolygon points='50,41 54.5,48.5 50,56 45.5,48.5' fill='%23ffffff' stroke='%2376b1f4' stroke-width='1.4'/%3E%3C/svg%3E";
@@ -1416,22 +1415,6 @@ function setupCardInteractions() {
   });
 }
 
-function runFirstVisitBootResolve() {
-  if (prefersReducedMotion()) return;
-  try {
-    if (sessionStorage.getItem(BOOT_SESSION_KEY)) return;
-    sessionStorage.setItem(BOOT_SESSION_KEY, '1');
-  } catch {
-    return;
-  }
-
-  const target =
-    document.querySelector<HTMLElement>('main > header .subtitle') ||
-    document.querySelector<HTMLElement>('main > header h1');
-  if (target) scrambleElementText(target, 10, 32);
-  runHexEffect('idle', window.innerWidth * 0.5, window.innerHeight * 0.34);
-}
-
 function bindGlobalListeners() {
   const state = getState();
   if (state.boundGlobal) return;
@@ -2153,6 +2136,5 @@ export function initTelemetry() {
     }
     setupCardInteractions();
     setupFlowDiagrams();
-    runFirstVisitBootResolve();
   });
 }

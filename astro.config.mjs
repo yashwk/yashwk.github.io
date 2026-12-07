@@ -11,7 +11,7 @@ export default defineConfig({
   site: 'https://yashwk.me',
   compressHTML: true,
   prefetch: {
-    defaultStrategy: 'hover',
+    defaultStrategy: 'tap',
   },
   integrations: [
     mdx(),
