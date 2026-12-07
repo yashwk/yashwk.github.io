@@ -32,6 +32,9 @@ class HexWaveEngine {
   private radarActive = false;
   private radarAngle = 0;
   private waveSweep: { start: number; duration: number } | null = null;
+  private chargeState: { x: number; y: number; progress: number } | null = null;
+  private fabricRelease: { x: number; y: number; depth: number; start: number; duration: number } | null = null;
+  private lastScrollWakeTime = 0;
   private accumulator = 0;
   private lastFrameTime = 0;
 
@@ -171,9 +174,76 @@ class HexWaveEngine {
     }
   }
 
-  impulse(x: number, y: number, mode: 'pulse' | 'shockwave' | 'idle' | 'wave') {
+  setCharge(x: number, y: number, progress: number) {
+    this.fabricRelease = null;
+    this.chargeState = { x, y, progress: Math.max(0, Math.min(1, progress)) };
+    if (!this.running) this.render();
+  }
+
+  clearCharge() {
+    if (!this.chargeState) return;
+    if (this.chargeState.progress > 0.05) {
+      this.fabricRelease = {
+        x: this.chargeState.x,
+        y: this.chargeState.y,
+        depth: this.chargeState.progress,
+        start: performance.now(),
+        duration: 260,
+      };
+      this.chargeState = null;
+      this.wake();
+      return;
+    }
+    this.chargeState = null;
+    if (!this.running) this.render();
+  }
+
+  addScrollWake(dy: number) {
+    const g = this.grid;
+    if (!g || Math.abs(dy) < 6) return;
+    const now = performance.now();
+    if (now - this.lastScrollWakeTime < 52) return;
+    this.lastScrollWakeTime = now;
+
+    const mag = Math.min(0.11, Math.abs(dy) * 0.0014);
+    const amp = dy > 0 ? mag : -mag;
+    const yBand = dy > 0 ? g.height * 0.78 : g.height * 0.22;
+
+    if (g.width > 940) {
+      const gutter = Math.max(40, (g.width - 840) * 0.25);
+      this.addHoverWake(gutter, yBand, 56, amp);
+      this.addHoverWake(g.width - gutter, yBand, 56, amp);
+    } else {
+      this.addHoverWake(g.width * 0.12, yBand, 46, amp * 0.85);
+      this.addHoverWake(g.width * 0.88, yBand, 46, amp * 0.85);
+    }
+    this.wake();
+  }
+
+  impulse(
+    x: number,
+    y: number,
+    mode: 'pulse' | 'shockwave' | 'idle' | 'wave' | 'charge',
+    power = 1
+  ) {
     if (mode === 'wave') {
       this.waveSweep = { start: performance.now(), duration: 920 };
+      this.wake();
+      return;
+    }
+
+    if (mode === 'charge') {
+      const p = Math.max(0.5, Math.min(1.6, power));
+      const normDepth = Math.max(0.25, Math.min(1, (p - 0.5) / 1.1));
+      this.fabricRelease = {
+        x,
+        y,
+        depth: this.fabricRelease ? Math.max(this.fabricRelease.depth, normDepth) : normDepth,
+        start: performance.now(),
+        duration: 420,
+      };
+      this.addGaussian(x, y, 48 + p * 24, 0.9 + p * 0.72);
+      this.addRing(x, y, 64 + p * 30, 26, -0.48 * p);
       this.wake();
       return;
     }
@@ -315,6 +385,154 @@ class HexWaveEngine {
     ctx.closePath();
   }
 
+  private getActiveFabric(): { x: number; y: number; radius: number; depth: number } | null {
+    if (this.chargeState) {
+      const ease = 1 - Math.pow(1 - this.chargeState.progress, 2.1);
+      return {
+        x: this.chargeState.x,
+        y: this.chargeState.y,
+        radius: 128 + ease * 24,
+        depth: 24 + ease * 124,
+      };
+    }
+
+    if (this.fabricRelease) {
+      const rel = this.fabricRelease;
+      const t = (performance.now() - rel.start) / rel.duration;
+      if (t >= 1) {
+        this.fabricRelease = null;
+        return null;
+      }
+      const spring = Math.exp(-3.8 * t) * Math.cos(t * Math.PI * 2.5);
+      const peakDepth = 24 + rel.depth * 124;
+      return {
+        x: rel.x,
+        y: rel.y,
+        radius: 128 + rel.depth * 24,
+        depth: peakDepth * spring,
+      };
+    }
+
+    return null;
+  }
+
+  private projectFabricPoint(
+    vx: number,
+    vy: number,
+    cx: number,
+    cy: number,
+    radius: number,
+    depth: number
+  ): [number, number] {
+    const dx = vx - cx;
+    const dy = vy - cy;
+    const d2 = dx * dx + dy * dy;
+    const r2 = radius * radius;
+    if (d2 >= r2) return [vx, vy];
+
+    const t = Math.sqrt(d2) / radius;
+    const c = 0.5 * (1 + Math.cos(Math.PI * t));
+    const z = depth * c * Math.sqrt(c);
+    const focal = 205;
+    const scale = focal / (focal + z);
+    return [cx + dx * scale, cy + dy * scale];
+  }
+
+  private renderFabricMesh(
+    ctx: CanvasRenderingContext2D,
+    g: HexGrid,
+    fabric: { x: number; y: number; radius: number; depth: number }
+  ) {
+    const { x: cx, y: cy, radius, depth } = fabric;
+    const outer = radius + HEX_RADIUS * 1.25;
+    const minC = Math.max(0, Math.floor((cx - outer) / g.dx));
+    const maxC = Math.min(g.cols - 1, Math.ceil((cx + outer) / g.dx) + 1);
+    const minR = Math.max(0, Math.floor((cy - outer) / g.dy));
+    const maxR = Math.min(g.rows - 1, Math.ceil((cy + outer) / g.dy) + 1);
+
+    const wHex = (HEX_RADIUS * SQRT3) * 0.5;
+    const hHalf = HEX_RADIUS * 0.5;
+    const depthMag = Math.min(1, Math.abs(depth) / 148);
+
+    ctx.lineWidth = 0.9;
+
+    for (let r = minR; r <= maxR; r++) {
+      for (let c = minC; c <= maxC; c++) {
+        const i = r * g.cols + c;
+        const hx = g.px[i];
+        const hy = g.py[i];
+        const dx = hx - cx;
+        const dy = hy - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > outer) continue;
+
+        const p0 = this.projectFabricPoint(hx, hy - HEX_RADIUS, cx, cy, radius, depth);
+        const p1 = this.projectFabricPoint(hx + wHex, hy - hHalf, cx, cy, radius, depth);
+        const p2 = this.projectFabricPoint(hx + wHex, hy + hHalf, cx, cy, radius, depth);
+        const p3 = this.projectFabricPoint(hx, hy + HEX_RADIUS, cx, cy, radius, depth);
+        const p4 = this.projectFabricPoint(hx - wHex, hy + hHalf, cx, cy, radius, depth);
+        const p5 = this.projectFabricPoint(hx - wHex, hy - hHalf, cx, cy, radius, depth);
+
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.lineTo(p1[0], p1[1]);
+        ctx.lineTo(p2[0], p2[1]);
+        ctx.lineTo(p3[0], p3[1]);
+        ctx.lineTo(p4[0], p4[1]);
+        ctx.lineTo(p5[0], p5[1]);
+        ctx.closePath();
+
+        if (dist < radius) {
+          const t = dist / radius;
+          const cosVal = 0.5 * (1 + Math.cos(Math.PI * t));
+          const bowl = cosVal * Math.sqrt(cosVal);
+          const dwdR =
+            dist > 0.001
+              ? (-0.75 * Math.PI * Math.sqrt(cosVal) * Math.sin(Math.PI * t)) / (radius * dist)
+              : 0;
+          const dzdx = depth * dwdR * dx;
+          const dzdy = depth * dwdR * dy;
+          const slope = Math.min(1, Math.hypot(dzdx, dzdy) * 0.92);
+
+          if (depth >= 0) {
+            const shadowA = bowl * bowl * 0.42 * depthMag;
+            const slopeTint = slope * (1 - bowl * 0.72) * 0.1 * depthMag;
+            if (shadowA > 0.02) {
+              ctx.fillStyle = `rgba(5, 7, 10, ${shadowA.toFixed(3)})`;
+              ctx.fill();
+            }
+            if (slopeTint > 0.012) {
+              ctx.fillStyle = `rgba(90, 161, 242, ${slopeTint.toFixed(3)})`;
+              ctx.fill();
+            }
+
+            const strokeA = Math.min(0.4, 0.04 + slope * 0.28 * depthMag);
+            if (slope > 0.12) {
+              ctx.strokeStyle = `rgba(128, 186, 250, ${strokeA.toFixed(3)})`;
+            } else {
+              const spotRim = Math.max(0, 1 - t) * 0.045 * (1 - bowl);
+              const dimWhite = Math.max(0.028, 0.052 - bowl * 0.018 + slope * 0.08 + spotRim);
+              ctx.strokeStyle = `rgba(255, 255, 255, ${dimWhite.toFixed(3)})`;
+            }
+          } else {
+            const crestA = Math.min(0.16, bowl * 0.14 * depthMag);
+            if (crestA > 0.01) {
+              ctx.fillStyle = `rgba(90, 161, 242, ${crestA.toFixed(3)})`;
+              ctx.fill();
+            }
+            ctx.strokeStyle = `rgba(118, 177, 244, ${(0.06 + bowl * 0.28 * depthMag).toFixed(3)})`;
+          }
+        } else {
+          const rimT = 1 - Math.min(1, dist / 260);
+          const rimSpot = this.cursorX > -500 ? rimT * rimT * (3 - 2 * rimT) * 0.073 : 0;
+          ctx.strokeStyle = `rgba(255, 255, 255, ${(0.032 + rimSpot).toFixed(3)})`;
+        }
+
+        ctx.stroke();
+      }
+    }
+  }
+
   private render() {
     const g = this.grid;
     const ctx = this.ctx;
@@ -322,6 +540,9 @@ class HexWaveEngine {
 
     ctx.clearRect(0, 0, g.width, g.height);
 
+    const fabric = this.getActiveFabric();
+    const fabricOuter = fabric ? fabric.radius + HEX_RADIUS * 1.25 : 0;
+    const fabricOuter2 = fabricOuter * fabricOuter;
     const hasCursor = this.cursorX > -500 && this.cursorY > -500;
     const spotR = 260;
     const spotR2 = spotR * spotR;
@@ -330,6 +551,20 @@ class HexWaveEngine {
     // 1. Blit pre-rendered ambient hex lattice in one drawImage call
     if (this.ambientCanvas) {
       ctx.drawImage(this.ambientCanvas, 0, 0, g.width, g.height);
+      if (fabric) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        const eraseR = fabric.radius + HEX_RADIUS * 0.55;
+        const mask = ctx.createRadialGradient(fabric.x, fabric.y, 0, fabric.x, fabric.y, eraseR);
+        mask.addColorStop(0, 'rgba(0, 0, 0, 1)');
+        mask.addColorStop(0.88, 'rgba(0, 0, 0, 1)');
+        mask.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = mask;
+        ctx.beginPath();
+        ctx.arc(fabric.x, fabric.y, eraseR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     const radarRange = 420;
@@ -341,13 +576,20 @@ class HexWaveEngine {
       const h = u[i];
       const absH = Math.abs(h);
 
+      let inFabricMask = false;
+      if (fabric) {
+        const fdx = px[i] - fabric.x;
+        const fdy = py[i] - fabric.y;
+        inFabricMask = fdx * fdx + fdy * fdy <= fabricOuter2;
+      }
+
       let spot = 0;
       let radarBeam = 0;
       if (hasCursor) {
         const ddx = px[i] - this.cursorX;
         const ddy = py[i] - this.cursorY;
         const d2 = ddx * ddx + ddy * ddy;
-        if (d2 < spotR2) {
+        if (d2 < spotR2 && !inFabricMask) {
           const t = 1 - Math.sqrt(d2) / spotR;
           spot = t * t * (3 - 2 * t);
         }
@@ -432,6 +674,11 @@ class HexWaveEngine {
       ctx.stroke();
       ctx.restore();
     }
+
+    // 4. 3D->2D projected elastic hex fabric depression
+    if (fabric) {
+      this.renderFabricMesh(ctx, g, fabric);
+    }
   }
 
   private wake() {
@@ -456,7 +703,7 @@ class HexWaveEngine {
 
       if (stepped) {
         this.render();
-        if (peak < 0.004 && !this.waveSweep) {
+        if (peak < 0.004 && !this.waveSweep && !this.fabricRelease) {
           this.running = false;
           return;
         }

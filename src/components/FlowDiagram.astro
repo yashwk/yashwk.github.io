@@ -23,7 +23,15 @@ const initialDetail =
   <figure class="flow-diagram" data-flow-diagram={id}>
     <figcaption class="flow-header">
       <span class="flow-title">{spec.title}</span>
-      <span class="flow-badge">{spec.badge}</span>
+      <div class="flow-header-actions">
+        <span class="flow-badge">{spec.badge}</span>
+        <button
+          type="button"
+          class="flow-expand-btn"
+          aria-label="Expand diagram"
+          title="Expand diagram"
+        >[+]</button>
+      </div>
     </figcaption>
 
     {spec.kind === 'pipeline' && (

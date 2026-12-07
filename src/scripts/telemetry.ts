@@ -20,7 +20,7 @@ const CONTRAIL_POOL_SIZE = 18;
 const ACTIVE_FAVICON_DATA =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none'%3E%3Crect x='4' y='4' width='92' height='92' rx='22' fill='%23101215' stroke='%235aa1f2' stroke-width='3'/%3E%3Ccircle cx='50' cy='50' r='36' fill='%235aa1f2' fill-opacity='0.24'/%3E%3Cpolygon points='50,11 84,30.5 84,69.5 50,89 16,69.5 16,30.5' stroke='%2376b1f4' stroke-opacity='0.88' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpolygon points='17,19 35,19 50,47 40.5,53' fill='%235aa1f2' fill-opacity='0.55' stroke='%2393c5fd' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpolygon points='83,19 65,19 50,47 59.5,53' fill='%2376b1f4' stroke='%23ffffff' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpolygon points='40.5,53 50,47 50,84 40.5,77' fill='%233b82f6' fill-opacity='0.7' stroke='%2393c5fd' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpolygon points='59.5,53 50,47 50,84 59.5,77' fill='%2376b1f4' stroke='%23e0f2fe' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpolygon points='50,41 54.5,48.5 50,56 45.5,48.5' fill='%23ffffff' stroke='%2376b1f4' stroke-width='1.4'/%3E%3C/svg%3E";
 
-type HexEffectMode = 'pulse' | 'shockwave' | 'wave' | 'idle';
+type HexEffectMode = 'pulse' | 'shockwave' | 'wave' | 'idle' | 'charge';
 type ToneKind =
   | 'pulse'
   | 'shockwave'
@@ -33,9 +33,36 @@ type ToneKind =
   | 'mute';
 
 interface DragMeasure {
+  mode: 'box' | 'flow';
   startX: number;
   startY: number;
+  x: number;
+  y: number;
+  pointerId: number;
   active: boolean;
+  raf: number;
+  capturedText: string;
+  anchorStartNode?: Text;
+  anchorStartOffset?: number;
+  anchorEndNode?: Text;
+  anchorEndOffset?: number;
+  lastFocusNode?: Text;
+  lastFocusOffset?: number;
+  edgeDir?: -1 | 0 | 1;
+  edgeSince?: number;
+  scrollFrac?: number;
+  lastScrollStepAt?: number;
+}
+
+interface HoldChargeState {
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  pointerId: number;
+  startedAt: number;
+  charging: boolean;
+  progress: number;
 }
 
 interface TelemetryState {
@@ -58,6 +85,15 @@ interface TelemetryState {
   audioArmed: boolean;
   audioCtx: AudioContext | null;
   drag: DragMeasure | null;
+  dragScrollRaf: number;
+  lastCaptureRanges: Range[];
+  holdTimer: number;
+  holdRaf: number;
+  hold: HoldChargeState | null;
+  selectFadeTimer: number;
+  suppressClickUntil: number;
+  lastScrollY: number;
+  pageLoadedAt: number;
   lastMoveX: number;
   lastMoveY: number;
   lastMoveTime: number;
@@ -95,6 +131,15 @@ function getState(): TelemetryState {
       audioArmed: false,
       audioCtx: null,
       drag: null,
+      dragScrollRaf: 0,
+      lastCaptureRanges: [],
+      holdTimer: 0,
+      holdRaf: 0,
+      hold: null,
+      selectFadeTimer: 0,
+      suppressClickUntil: 0,
+      lastScrollY: window.scrollY,
+      pageLoadedAt: performance.now(),
       lastMoveX: 0,
       lastMoveY: 0,
       lastMoveTime: 0,
@@ -222,12 +267,13 @@ function flashToast(label: string) {
 function runHexEffect(
   mode: HexEffectMode,
   x = window.innerWidth * 0.5,
-  y = window.innerHeight * 0.5
+  y = window.innerHeight * 0.5,
+  power?: number
 ) {
   if (prefersReducedMotion()) return;
   const wave = getHexWave();
   if (wave && document.documentElement.classList.contains('wave-ready')) {
-    wave.impulse(x, y, mode);
+    wave.impulse(x, y, mode, power);
     return;
   }
 
@@ -236,7 +282,7 @@ function runHexEffect(
   const state = getState();
   if (state.rippleRaf) cancelAnimationFrame(state.rippleRaf);
 
-  el.setAttribute('data-mode', mode);
+  el.setAttribute('data-mode', mode === 'charge' ? 'shockwave' : mode);
   el.style.setProperty('--rx', `${x}px`);
   el.style.setProperty('--ry', `${y}px`);
 
@@ -244,13 +290,13 @@ function runHexEffect(
   const duration =
     mode === 'pulse'
       ? 360
-      : mode === 'shockwave'
+      : mode === 'shockwave' || mode === 'charge'
         ? 760
         : mode === 'idle'
           ? 920
           : 1100;
   const maxRadius =
-    mode === 'shockwave'
+    mode === 'shockwave' || mode === 'charge'
       ? Math.max(480, Math.hypot(window.innerWidth, window.innerHeight) * 0.52)
       : mode === 'idle'
         ? 190
@@ -538,13 +584,547 @@ function spawnContrailDot(state: TelemetryState, x: number, y: number, speed: nu
   dot.classList.add('active');
 }
 
-function updateVectorRuler(x0: number, y0: number, x1: number, y1: number) {
+const HIGHLIGHT_NAME = 'vector-capture';
+const CAPTURE_SKIP_SELECTOR =
+  'script, style, noscript, svg, canvas, button, summary, input, textarea, select, [aria-hidden="true"], .sr-only, .katex-mathml, .code-copy-btn, .copy-btn, .flow-expand-btn';
+const CAPTURE_BLOCK_SELECTOR =
+  'h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, tr, .project-card, .post-item, .flow-node, .flow-header, .flow-readout, .article-nav-card, .contact-row, .lost-suggestion-card, .lost-route-chip';
+
+interface BoxBounds {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+function rectsOverlap(r: DOMRect, b: BoxBounds): boolean {
+  return r.width > 0 && r.height > 0 && r.right >= b.left && r.left <= b.right && r.bottom >= b.top && r.top <= b.bottom;
+}
+
+function mergeLineRects(raw: DOMRect[]): Array<{ left: number; top: number; width: number; height: number }> {
+  const sorted = [...raw].sort((a, b) => a.top - b.top || a.left - b.left);
+  const out: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+  for (const r of sorted) {
+    const prev = out[out.length - 1];
+    if (
+      prev &&
+      Math.abs(r.top - prev.top) <= Math.max(4, prev.bottom - prev.top) * 0.5 &&
+      r.left <= prev.right + 4
+    ) {
+      prev.right = Math.max(prev.right, r.right);
+      prev.top = Math.min(prev.top, r.top);
+      prev.bottom = Math.max(prev.bottom, r.bottom);
+    } else {
+      out.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    }
+  }
+  return out.map((m) => ({
+    left: m.left,
+    top: m.top,
+    width: Math.max(1, m.right - m.left),
+    height: Math.max(1, m.bottom - m.top),
+  }));
+}
+
+function getCaptureRoot(): HTMLElement | null {
+  return document.documentElement.classList.contains('lightbox-open')
+    ? document.getElementById('media-lightbox-stage')
+    : document.querySelector('main') || document.body;
+}
+
+function caretAtPoint(
+  x: number,
+  y: number,
+  root: HTMLElement,
+  requireProximity: boolean,
+  padX = 18,
+  padY = 14
+): { node: Text; offset: number } | null {
+  let rawNode: Node | null = null;
+  let rawOffset = 0;
+  const doc = document as Document & {
+    caretPositionFromPoint?: (cx: number, cy: number) => { offsetNode: Node; offset: number } | null;
+  };
+  if (typeof doc.caretPositionFromPoint === 'function') {
+    const pos = doc.caretPositionFromPoint(x, y);
+    if (pos) {
+      rawNode = pos.offsetNode;
+      rawOffset = pos.offset;
+    }
+  } else {
+    const legacyFn = Reflect.get(document, 'caretRangeFromPoint') as
+      | ((cx: number, cy: number) => Range | null)
+      | undefined;
+    if (typeof legacyFn === 'function') {
+      const rng = legacyFn.call(document, x, y);
+      if (rng) {
+        rawNode = rng.startContainer;
+        rawOffset = rng.startOffset;
+      }
+    }
+  }
+
+  if (!rawNode) return null;
+  let textNode: Text | null = null;
+  let offset = rawOffset;
+
+  if (rawNode.nodeType === Node.TEXT_NODE) {
+    textNode = rawNode as Text;
+  } else if (rawNode.nodeType === Node.ELEMENT_NODE) {
+    const rawEl = rawNode as Element;
+    if (
+      !requireProximity &&
+      /^(HTML|BODY|MAIN|ARTICLE|SECTION|DIV|UL|OL|HEADER|FOOTER|FIGURE)$/.test(rawEl.tagName)
+    ) {
+      return null;
+    }
+    const candidate = rawNode.childNodes[Math.min(rawOffset, Math.max(0, rawNode.childNodes.length - 1))];
+    if (candidate?.nodeType === Node.TEXT_NODE) {
+      textNode = candidate as Text;
+      offset = rawOffset >= rawNode.childNodes.length ? textNode.length : 0;
+    } else if (/^(P|SPAN|CODE|STRONG|EM|A|LI|H1|H2|H3|H4|BLOCKQUOTE|PRE|TD|TH)$/.test(rawEl.tagName)) {
+      const w = document.createTreeWalker(rawNode, NodeFilter.SHOW_TEXT);
+      textNode = w.nextNode() as Text | null;
+      offset = 0;
+    }
+  }
+
+  if (!textNode || !textNode.nodeValue?.trim()) return null;
+  if (!root.contains(textNode) || textNode.parentElement?.closest(CAPTURE_SKIP_SELECTOR)) {
+    return null;
+  }
+
+  if (requireProximity) {
+    const probe = document.createRange();
+    probe.selectNodeContents(textNode);
+    const rects = probe.getClientRects();
+    let near = false;
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (x >= r.left - padX && x <= r.right + padX && y >= r.top - padY && y <= r.bottom + padY) {
+        near = true;
+        break;
+      }
+    }
+    if (!near) return null;
+  }
+
+  return { node: textNode, offset: Math.max(0, Math.min(textNode.length, offset)) };
+}
+
+function expandWordBounds(node: Text, offset: number): [number, number] {
+  const val = node.nodeValue || '';
+  if (!val.length) return [0, 0];
+  const isWordChar = (ch: string) => /[\p{L}\p{N}_$-]/u.test(ch);
+  let idx = Math.min(offset, val.length - 1);
+  if (!isWordChar(val[idx]) && idx > 0 && isWordChar(val[idx - 1])) {
+    idx--;
+  }
+  if (!isWordChar(val[idx])) {
+    return [offset, offset];
+  }
+  let start = idx;
+  let end = idx + 1;
+  while (start > 0 && isWordChar(val[start - 1])) start--;
+  while (end < val.length && isWordChar(val[end])) end++;
+  return [start, end];
+}
+
+function formatCapturedParts(
+  parts: Array<{ block: Element | null; pre: boolean; top: number; text: string }>
+): string {
+  let joined = '';
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (i > 0) {
+      const prev = parts[i - 1];
+      if (p.block !== prev.block) {
+        joined += '\n';
+      } else if (Math.abs(p.top - prev.top) > 5) {
+        joined += p.pre ? '\n' : ' ';
+      } else if (!joined.endsWith(' ') && !p.text.startsWith(' ')) {
+        joined += ' ';
+      }
+    }
+    joined += p.text;
+  }
+  return joined.trim();
+}
+
+function collectFlowSelection(drag: DragMeasure) {
+  const root = getCaptureRoot();
+  if (
+    !root ||
+    !drag.anchorStartNode ||
+    !drag.anchorEndNode ||
+    drag.anchorStartOffset === undefined ||
+    drag.anchorEndOffset === undefined
+  ) {
+    return { ranges: [] as Range[], rects: [] as DOMRect[], text: '', charCount: 0 };
+  }
+
+  let startNode = drag.anchorStartNode;
+  let startOff = drag.anchorStartOffset;
+  let endNode = drag.anchorEndNode;
+  let endOff = drag.anchorEndOffset;
+
+  const dist = Math.hypot(drag.x - drag.startX, drag.y - drag.startY);
+  if (dist > 4) {
+    let focus = caretAtPoint(drag.x, drag.y, root, false);
+    if (!focus) {
+      const rr = root.getBoundingClientRect();
+      if (rr.width > 48) {
+        const clampedX = Math.max(rr.left + 24, Math.min(rr.right - 24, drag.x));
+        if (Math.abs(clampedX - drag.x) > 4) {
+          focus = caretAtPoint(clampedX, drag.y, root, false);
+        }
+      }
+    }
+    if (!focus && drag.lastFocusNode?.isConnected && root.contains(drag.lastFocusNode)) {
+      focus = { node: drag.lastFocusNode, offset: drag.lastFocusOffset ?? 0 };
+    }
+    if (focus) {
+      drag.lastFocusNode = focus.node;
+      drag.lastFocusOffset = focus.offset;
+      const anchorStartR = document.createRange();
+      anchorStartR.setStart(startNode, startOff);
+      anchorStartR.collapse(true);
+      const anchorEndR = document.createRange();
+      anchorEndR.setStart(endNode, endOff);
+      anchorEndR.collapse(true);
+      const focusR = document.createRange();
+      focusR.setStart(focus.node, focus.offset);
+      focusR.collapse(true);
+
+      if (focusR.compareBoundaryPoints(Range.START_TO_START, anchorStartR) < 0) {
+        startNode = focus.node;
+        startOff = focus.offset;
+      } else if (focusR.compareBoundaryPoints(Range.START_TO_START, anchorEndR) > 0) {
+        endNode = focus.node;
+        endOff = focus.offset;
+      }
+    }
+  }
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const el = node as Element;
+        if (el.matches(CAPTURE_SKIP_SELECTOR) || getComputedStyle(el).display === 'none') {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_SKIP;
+      }
+      const txt = node.nodeValue;
+      if (!txt || !txt.length) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+
+  const ranges: Range[] = [];
+  const allRects: DOMRect[] = [];
+  const parts: Array<{ block: Element | null; pre: boolean; top: number; text: string }> = [];
+
+  let inside = false;
+  let cur = walker.nextNode() as Text | null;
+  while (cur) {
+    if (cur === startNode) inside = true;
+    if (inside) {
+      const s = cur === startNode ? startOff : 0;
+      const e = cur === endNode ? endOff : cur.length;
+      if (e > s) {
+        const parentEl = cur.parentElement;
+        const inPre = Boolean(parentEl?.closest('pre'));
+        const block = parentEl?.closest(CAPTURE_BLOCK_SELECTOR) || parentEl;
+        let slice = (cur.nodeValue || '').slice(s, e);
+        if (!inPre) slice = slice.replace(/\s+/g, ' ');
+        if (slice.trim().length > 0) {
+          const rng = document.createRange();
+          rng.setStart(cur, s);
+          rng.setEnd(cur, e);
+          ranges.push(rng);
+          const rects = rng.getClientRects();
+          let firstTop = 0;
+          for (let j = 0; j < rects.length; j++) {
+            if (rects[j].width > 0 && rects[j].height > 0) {
+              if (!allRects.length || firstTop === 0) firstTop = rects[j].top;
+              allRects.push(rects[j]);
+            }
+          }
+          parts.push({ block, pre: inPre, top: firstTop, text: inPre ? slice : slice.trim() });
+        }
+      }
+      if (cur === endNode) break;
+    }
+    cur = walker.nextNode() as Text | null;
+  }
+
+  const finalText = formatCapturedParts(parts);
+  return { ranges, rects: allRects, text: finalText, charCount: finalText.length };
+}
+
+function collectVectorSelection(x0: number, y0: number, x1: number, y1: number) {
+  const box: BoxBounds = {
+    left: Math.min(x0, x1) - 1,
+    right: Math.max(x0, x1) + 1,
+    top: Math.min(y0, y1) - 1,
+    bottom: Math.max(y0, y1) + 1,
+  };
+  const root = getCaptureRoot();
+
+  if (!root || (Math.abs(x1 - x0) < 4 && Math.abs(y1 - y0) < 4)) {
+    return { ranges: [] as Range[], rects: [] as DOMRect[], text: '', charCount: 0 };
+  }
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const el = node as Element;
+        if (el.matches(CAPTURE_SKIP_SELECTOR)) return NodeFilter.FILTER_REJECT;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 || r.height > 0) {
+          if (!rectsOverlap(r, box)) return NodeFilter.FILTER_REJECT;
+        } else if (getComputedStyle(el).display === 'none') {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_SKIP;
+      }
+      const txt = node.nodeValue;
+      if (!txt || !txt.trim()) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+
+  const probe = document.createRange();
+  const ranges: Range[] = [];
+  const allRects: DOMRect[] = [];
+  const parts: Array<{ block: Element | null; pre: boolean; top: number; text: string }> = [];
+
+  let current = walker.nextNode() as Text | null;
+  while (current) {
+    probe.selectNodeContents(current);
+    const nodeRects = probe.getClientRects();
+    let hitsNode = false;
+    for (let i = 0; i < nodeRects.length; i++) {
+      if (rectsOverlap(nodeRects[i], box)) {
+        hitsNode = true;
+        break;
+      }
+    }
+
+    if (hitsNode) {
+      const parentEl = current.parentElement;
+      const inPre = Boolean(parentEl?.closest('pre'));
+      const block = parentEl?.closest(CAPTURE_BLOCK_SELECTOR) || parentEl;
+      const value = current.nodeValue || '';
+
+      let runStart = -1;
+      let runEnd = -1;
+      let runTop = 0;
+
+      const flushRun = () => {
+        if (runStart === -1 || runEnd <= runStart) return;
+        let slice = value.slice(runStart, runEnd);
+        if (!inPre) {
+          const trimL = slice.length - slice.trimStart().length;
+          const trimR = slice.length - slice.trimEnd().length;
+          runStart += trimL;
+          runEnd -= trimR;
+          slice = slice.trim();
+        }
+        if (slice.length > 0 && runEnd > runStart) {
+          const rng = document.createRange();
+          rng.setStart(current!, runStart);
+          rng.setEnd(current!, runEnd);
+          ranges.push(rng);
+          const rects = rng.getClientRects();
+          for (let j = 0; j < rects.length; j++) {
+            if (rects[j].width > 0 && rects[j].height > 0) allRects.push(rects[j]);
+          }
+          parts.push({ block, pre: inPre, top: runTop, text: slice });
+        }
+        runStart = -1;
+        runEnd = -1;
+      };
+
+      for (let i = 0; i < value.length; i++) {
+        const ch = value[i];
+        if (!inPre && (ch === '\n' || ch === '\r')) {
+          flushRun();
+          continue;
+        }
+        probe.setStart(current, i);
+        probe.setEnd(current, i + 1);
+        const cr = probe.getBoundingClientRect();
+        if (rectsOverlap(cr, box)) {
+          if (
+            runStart !== -1 &&
+            i === runEnd &&
+            Math.abs(cr.top - runTop) <= Math.max(6, cr.height * 0.6)
+          ) {
+            runEnd = i + 1;
+          } else {
+            flushRun();
+            runStart = i;
+            runEnd = i + 1;
+            runTop = cr.top;
+          }
+        } else {
+          flushRun();
+        }
+      }
+      flushRun();
+    }
+
+    current = walker.nextNode() as Text | null;
+  }
+
+  const finalText = formatCapturedParts(parts);
+  return { ranges, rects: allRects, text: finalText, charCount: finalText.length };
+}
+
+function clearLiveHighlightOverlay(clearFadeDom = true, state?: TelemetryState) {
+  if (typeof CSS !== 'undefined' && 'highlights' in CSS) {
+    (CSS as unknown as { highlights: { delete: (k: string) => void } }).highlights.delete(
+      HIGHLIGHT_NAME
+    );
+  }
+  if (state) state.lastCaptureRanges = [];
+  if (clearFadeDom) {
+    const layer = document.getElementById('vector-select-layer');
+    if (layer) layer.innerHTML = '';
+  }
+}
+
+function appendRectLayer(layer: HTMLElement, rects: DOMRect[], className: string) {
+  const merged = mergeLineRects(rects);
+  const frag = document.createDocumentFragment();
+  const vh = window.innerHeight;
+  for (const r of merged) {
+    if (r.top + r.height < -4 || r.top > vh + 4) continue;
+    const div = document.createElement('div');
+    div.className = className;
+    div.style.left = `${r.left.toFixed(1)}px`;
+    div.style.top = `${r.top.toFixed(1)}px`;
+    div.style.width = `${r.width.toFixed(1)}px`;
+    div.style.height = `${r.height.toFixed(1)}px`;
+    frag.appendChild(div);
+  }
+  layer.appendChild(frag);
+}
+
+function renderSelectionOverlay(
+  ranges: Range[],
+  rects: DOMRect[],
+  state: TelemetryState
+) {
+  if (state.selectFadeTimer) {
+    window.clearTimeout(state.selectFadeTimer);
+    state.selectFadeTimer = 0;
+  }
+  state.lastCaptureRanges = ranges;
+
+  let hasCssHighlight = false;
+  const HighlightCtor = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown })
+    .Highlight;
+  if (typeof CSS !== 'undefined' && 'highlights' in CSS && HighlightCtor) {
+    const hlApi = (
+      CSS as unknown as { highlights: { set: (k: string, h: unknown) => void; delete: (k: string) => void } }
+    ).highlights;
+    if (ranges.length > 0) {
+      hlApi.set(HIGHLIGHT_NAME, new HighlightCtor(...ranges));
+    } else {
+      hlApi.delete(HIGHLIGHT_NAME);
+    }
+    hasCssHighlight = true;
+  }
+
+  const layer = document.getElementById('vector-select-layer');
+  if (!layer) return;
+  layer.innerHTML = '';
+  if (hasCssHighlight || !rects.length) return;
+
+  appendRectLayer(layer, rects, 'vs-rect vs-fallback');
+}
+
+function fadeSelectionOverlay(state: TelemetryState) {
+  const ranges = state.lastCaptureRanges;
+  state.lastCaptureRanges = [];
+
+  if (typeof CSS !== 'undefined' && 'highlights' in CSS) {
+    (CSS as unknown as { highlights: { delete: (k: string) => void } }).highlights.delete(
+      HIGHLIGHT_NAME
+    );
+  }
+
+  const layer = document.getElementById('vector-select-layer');
+  if (!layer) return;
+  if (!layer.children.length && ranges.length > 0) {
+    const finalRects: DOMRect[] = [];
+    for (const rng of ranges) {
+      const cr = rng.getClientRects();
+      for (let i = 0; i < cr.length; i++) {
+        if (cr[i].width > 0 && cr[i].height > 0) finalRects.push(cr[i]);
+      }
+    }
+    appendRectLayer(layer, finalRects, 'vs-rect');
+  }
+
+  const nodes = layer.querySelectorAll('.vs-rect');
+  if (!nodes.length) return;
+  void layer.offsetWidth;
+  nodes.forEach((n) => n.classList.add('is-fading'));
+  if (state.selectFadeTimer) window.clearTimeout(state.selectFadeTimer);
+  state.selectFadeTimer = window.setTimeout(() => {
+    layer.innerHTML = '';
+    state.selectFadeTimer = 0;
+  }, 380);
+}
+
+function updateVectorRuler(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  charCount = 0,
+  mode: 'box' | 'flow' = 'box'
+) {
   const svg = document.getElementById('vector-ruler');
+  const box = document.getElementById('vr-box');
+  const brackets = document.getElementById('vr-brackets');
   const line = document.getElementById('vr-line');
   const origin = document.getElementById('vr-origin');
   const tip = document.getElementById('vr-tip');
   const readout = document.getElementById('vector-readout');
   if (!svg || !line || !origin || !tip || !readout) return;
+
+  svg.classList.toggle('flow-select', mode === 'flow');
+  const minX = Math.min(x0, x1);
+  const minY = Math.min(y0, y1);
+  const w = Math.abs(x1 - x0);
+  const h = Math.abs(y1 - y0);
+
+  if (mode === 'box') {
+    if (box) {
+      box.setAttribute('x', String(minX));
+      box.setAttribute('y', String(minY));
+      box.setAttribute('width', String(w));
+      box.setAttribute('height', String(h));
+    }
+    if (brackets) {
+      const b = Math.min(8, Math.max(3, Math.min(w, h) * 0.3));
+      if (w >= 8 && h >= 8) {
+        const maxX = minX + w;
+        const maxY = minY + h;
+        brackets.setAttribute(
+          'd',
+          `M${minX},${minY + b} V${minY} H${minX + b} M${maxX - b},${minY} H${maxX} V${minY + b} M${minX},${maxY - b} V${maxY} H${minX + b} M${maxX - b},${maxY} H${maxX} V${maxY - b}`
+        );
+      } else {
+        brackets.setAttribute('d', '');
+      }
+    }
+  }
 
   line.setAttribute('x1', String(x0));
   line.setAttribute('y1', String(y0));
@@ -559,28 +1139,239 @@ function updateVectorRuler(x0: number, y0: number, x1: number, y1: number) {
   const dy = y1 - y0;
   const dist = Math.round(Math.hypot(dx, dy));
   const deg = Math.round(((Math.atan2(dy, dx) * 180) / Math.PI + 450) % 360);
-  readout.textContent = `${dist}px // ${String(deg).padStart(3, '0')}°`;
+  const degStr = String(deg).padStart(3, '0');
+  svg.classList.toggle('has-text', charCount > 0);
+  readout.textContent =
+    charCount > 0 ? `${charCount}ch // ${dist}px · ${degStr}°` : `${dist}px // ${degStr}°`;
 
-  const left = Math.min(window.innerWidth - 135, Math.max(10, x1 + 14));
-  const top = Math.min(window.innerHeight - 36, Math.max(10, y1 - 28));
+  const left = Math.min(window.innerWidth - 190, Math.max(10, x1 + 12));
+  let rawTop = y1 >= y0 ? y1 + 12 : y1 - 34;
+  if (rawTop > window.innerHeight - 34) {
+    rawTop = y1 - 34;
+  }
+  const top = Math.min(window.innerHeight - 34, Math.max(10, rawTop));
   readout.style.transform = `translate3d(${left}px, ${top}px, 0)`;
 
   svg.classList.add('visible');
   readout.classList.add('visible');
 }
 
-function clearVectorRuler(state: TelemetryState) {
-  state.drag = null;
-  document.documentElement.classList.remove('vector-measuring');
-  document.getElementById('vector-ruler')?.classList.remove('visible');
-  document.getElementById('vector-readout')?.classList.remove('visible');
+function syncDragVectorCapture(state: TelemetryState, drag: DragMeasure) {
+  const { ranges, rects, text, charCount } =
+    drag.mode === 'flow'
+      ? collectFlowSelection(drag)
+      : collectVectorSelection(drag.startX, drag.startY, drag.x, drag.y);
+  drag.capturedText = text;
+  renderSelectionOverlay(ranges, rects, state);
+  updateVectorRuler(drag.startX, drag.startY, drag.x, drag.y, charCount, drag.mode);
 }
 
-function isVectorEligible(target: HTMLElement | null): boolean {
+const EDGE_TOP_ZONE = 92;
+const EDGE_BOTTOM_ZONE = 112;
+
+function getEdgeZoneInfo(y: number): { dir: -1 | 0 | 1; depth: number } {
+  if (document.documentElement.classList.contains('lightbox-open')) return { dir: 0, depth: 0 };
+  const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  if (maxScroll <= 0) return { dir: 0, depth: 0 };
+
+  if (y > window.innerHeight - EDGE_BOTTOM_ZONE && window.scrollY < maxScroll - 1) {
+    const raw = (y - (window.innerHeight - EDGE_BOTTOM_ZONE)) / EDGE_BOTTOM_ZONE;
+    return { dir: 1, depth: Math.min(1.18, Math.max(0, raw)) };
+  }
+  if (y < EDGE_TOP_ZONE && window.scrollY > 1) {
+    const raw = (EDGE_TOP_ZONE - y) / EDGE_TOP_ZONE;
+    return { dir: -1, depth: Math.min(1.18, Math.max(0, raw)) };
+  }
+  return { dir: 0, depth: 0 };
+}
+
+function ensureDragEdgeScroll(state: TelemetryState) {
+  if (state.dragScrollRaf) return;
+  const step = (now: number) => {
+    const drag = state.drag;
+    if (!drag || !drag.active) {
+      state.dragScrollRaf = 0;
+      return;
+    }
+    const { dir, depth } = getEdgeZoneInfo(drag.y);
+    if (dir === 0) {
+      drag.edgeDir = 0;
+      drag.edgeSince = 0;
+      drag.scrollFrac = 0;
+      drag.lastScrollStepAt = 0;
+      state.dragScrollRaf = 0;
+      return;
+    }
+
+    if (drag.edgeDir !== dir || !drag.edgeSince) {
+      drag.edgeDir = dir;
+      drag.edgeSince = now;
+      drag.scrollFrac = 0;
+      drag.lastScrollStepAt = now;
+    }
+
+    const dt = Math.min(0.036, Math.max(0.004, (now - (drag.lastScrollStepAt || now)) / 1000));
+    drag.lastScrollStepAt = now;
+
+    const dwell = Math.min(1, (now - drag.edgeSince) / 680);
+    const dwellEase = dwell * dwell * (3 - 2 * dwell);
+    const basePxPerSec = 240 + Math.pow(depth, 1.65) * 980;
+    const accelMultiplier = 1 + dwellEase * 1.85;
+    drag.scrollFrac = (drag.scrollFrac || 0) + dir * basePxPerSec * accelMultiplier * dt;
+
+    const stepPx = Math.trunc(drag.scrollFrac);
+    if (stepPx !== 0) {
+      drag.scrollFrac -= stepPx;
+      const before = window.scrollY;
+      window.scrollBy({ top: stepPx, behavior: 'instant' });
+      const actualDy = window.scrollY - before;
+      if (actualDy !== 0) {
+        drag.startY -= actualDy;
+        syncDragVectorCapture(state, drag);
+      }
+    }
+    state.dragScrollRaf = requestAnimationFrame(step);
+  };
+  state.dragScrollRaf = requestAnimationFrame(step);
+}
+
+function clearVectorRuler(state: TelemetryState, fadeSelection = false) {
+  if (state.drag?.raf) {
+    cancelAnimationFrame(state.drag.raf);
+  }
+  if (state.dragScrollRaf) {
+    cancelAnimationFrame(state.dragScrollRaf);
+    state.dragScrollRaf = 0;
+  }
+  state.drag = null;
+  document.documentElement.classList.remove('vector-measuring');
+  const svg = document.getElementById('vector-ruler');
+  svg?.classList.remove('visible', 'has-text', 'flow-select');
+  document.getElementById('vector-readout')?.classList.remove('visible');
+  if (fadeSelection) {
+    fadeSelectionOverlay(state);
+  } else {
+    clearLiveHighlightOverlay(true, state);
+  }
+}
+
+function resolveEventTarget(target: EventTarget | null): Element | null {
+  if (target instanceof Element) return target;
+  if (target instanceof Node) return target.parentElement;
+  return null;
+}
+
+function isVectorEligible(target: Element | null): boolean {
   if (!target) return false;
+  if (target.closest('#media-lightbox') && !target.closest('#media-lightbox-stage')) return false;
   return !target.closest(
-    'a, button, summary, input, textarea, select, canvas, pre, code, table, .project-card, .post-item, .article-nav-card, .prose p, .prose li, .prose h1, .prose h2, .prose h3, .prose blockquote, .contact-row, .side-toc, .mobile-toc, .flow-diagram, .katex-display, .lost-scope'
+    'button, summary, input, textarea, select, [contenteditable="true"], .copy-btn, .code-copy-btn, .flow-expand-btn, [data-flow-detail]'
   );
+}
+
+function isHoldEligible(target: Element | null): boolean {
+  if (!target) return false;
+  return (
+    !document.documentElement.classList.contains('lightbox-open') &&
+    !target.closest(
+      'a, button, summary, input, textarea, select, canvas, [data-flow-detail], .copy-btn, .code-copy-btn, .flow-expand-btn, .katex-display, .prose img, #media-lightbox, .lost-scope'
+    )
+  );
+}
+
+const HOLD_DELAY_MS = 300;
+const HOLD_RAMP_MS = 660;
+
+function clearHoldCharge(state: TelemetryState) {
+  if (state.holdTimer) {
+    window.clearTimeout(state.holdTimer);
+    state.holdTimer = 0;
+  }
+  if (state.holdRaf) {
+    cancelAnimationFrame(state.holdRaf);
+    state.holdRaf = 0;
+  }
+  state.hold = null;
+  document.documentElement.classList.remove('fabric-dragging');
+  getHexWave()?.clearCharge();
+}
+
+function releaseHoldCharge(
+  state: TelemetryState,
+  pointerId?: number,
+  releaseX?: number,
+  releaseY?: number
+) {
+  const hold = state.hold;
+  if (!hold || (pointerId !== undefined && hold.pointerId !== pointerId)) return;
+
+  if (hold.charging) {
+    const progress = Math.min(
+      1,
+      Math.max(hold.progress, (performance.now() - (hold.startedAt + HOLD_DELAY_MS)) / HOLD_RAMP_MS)
+    );
+    const fx = releaseX ?? hold.x;
+    const fy = releaseY ?? hold.y;
+    state.suppressClickUntil = performance.now() + 200;
+    clearHoldCharge(state);
+    runHexEffect('charge', fx, fy, 0.5 + progress * 1.1);
+    playAudioTone(progress >= 0.45 ? 'shockwave' : 'pulse');
+    return;
+  }
+
+  clearHoldCharge(state);
+}
+
+let lastLightboxTrigger: HTMLElement | null = null;
+
+function closeMediaLightbox(restoreFocus = true) {
+  const lightbox = document.getElementById('media-lightbox');
+  const stage = document.getElementById('media-lightbox-stage');
+  document.documentElement.classList.remove('lightbox-open');
+  if (lightbox) lightbox.hidden = true;
+  if (stage) stage.innerHTML = '';
+  if (restoreFocus && lastLightboxTrigger?.isConnected) {
+    lastLightboxTrigger.focus({ preventScroll: true });
+  }
+  lastLightboxTrigger = null;
+}
+
+function openMediaLightbox(sourceEl: HTMLElement, triggerEl: HTMLElement) {
+  const lightbox = document.getElementById('media-lightbox');
+  const stage = document.getElementById('media-lightbox-stage');
+  const label = document.getElementById('media-lightbox-label');
+  if (!lightbox || !stage || !label) return;
+
+  stage.innerHTML = '';
+  lastLightboxTrigger = triggerEl;
+
+  if (sourceEl.classList.contains('flow-diagram')) {
+    const clone = sourceEl.cloneNode(true) as HTMLElement;
+    clone.removeAttribute('data-flow-bound');
+    clone.querySelector('.flow-expand-btn')?.remove();
+    const title = sourceEl.querySelector('.flow-title')?.textContent?.trim();
+    label.textContent = title ? `DIAGRAM // ${title}` : 'DIAGRAM // EXPANDED';
+    stage.appendChild(clone);
+    setupFlowDiagrams(stage);
+  } else if (sourceEl instanceof HTMLImageElement) {
+    const img = document.createElement('img');
+    img.src = sourceEl.currentSrc || sourceEl.src;
+    img.alt = sourceEl.alt || 'Expanded image';
+    img.className = 'media-lightbox-img';
+    label.textContent = sourceEl.alt?.trim() || 'IMAGE // PREVIEW';
+    stage.appendChild(img);
+  } else {
+    return;
+  }
+
+  lightbox.hidden = false;
+  document.documentElement.classList.add('lightbox-open');
+  const closeBtn = lightbox.querySelector<HTMLButtonElement>('.media-lightbox-close');
+  closeBtn?.focus({ preventScroll: true });
+
+  const r = triggerEl.getBoundingClientRect();
+  runHexEffect('pulse', r.left + r.width * 0.5, r.top + r.height * 0.5);
+  playAudioTone('ping', 1);
 }
 
 function setupCardInteractions() {
@@ -676,7 +1467,11 @@ function bindGlobalListeners() {
         document.documentElement.style.setProperty('--cursor-x', `${e.clientX}px`);
         document.documentElement.style.setProperty('--cursor-y', `${e.clientY}px`);
       }
-      getHexWave()?.setCursor(e.clientX, e.clientY, e.pointerType === 'mouse');
+      getHexWave()?.setCursor(
+        e.clientX,
+        e.clientY,
+        e.pointerType === 'mouse' && !state.hold?.charging
+      );
 
       if (state.radarActive) {
         const sweep = document.getElementById('radar-sweep');
@@ -703,14 +1498,40 @@ function bindGlobalListeners() {
       state.lastMoveY = e.clientY;
       state.lastMoveTime = now;
 
-      if (state.drag) {
-        const dist = Math.hypot(e.clientX - state.drag.startX, e.clientY - state.drag.startY);
-        if (state.drag.active || dist > 6) {
-          if (!state.drag.active) {
-            state.drag.active = true;
+      if (state.hold && e.pointerId === state.hold.pointerId) {
+        if (state.hold.charging) {
+          state.hold.x = e.clientX;
+          state.hold.y = e.clientY;
+          getHexWave()?.setCharge(e.clientX, e.clientY, state.hold.progress);
+        } else {
+          const hDist = Math.hypot(e.clientX - state.hold.startX, e.clientY - state.hold.startY);
+          if (hDist > 6) {
+            clearHoldCharge(state);
+          }
+        }
+      }
+
+      if (state.drag && e.pointerId === state.drag.pointerId) {
+        const drag = state.drag;
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+        if (drag.active || dist > 6) {
+          if (!drag.active) {
+            drag.active = true;
             document.documentElement.classList.add('vector-measuring');
           }
-          updateVectorRuler(state.drag.startX, state.drag.startY, e.clientX, e.clientY);
+          updateVectorRuler(drag.startX, drag.startY, drag.x, drag.y, drag.capturedText.length, drag.mode);
+          if (!drag.raf) {
+            drag.raf = requestAnimationFrame(() => {
+              if (state.drag !== drag) return;
+              drag.raf = 0;
+              syncDragVectorCapture(state, drag);
+            });
+          }
+          if (getEdgeZoneInfo(drag.y).dir !== 0) {
+            ensureDragEdgeScroll(state);
+          }
         }
       }
     },
@@ -721,7 +1542,7 @@ function bindGlobalListeners() {
     'pointerdown',
     (e) => {
       markActivity();
-      const target = e.target as HTMLElement | null;
+      const target = resolveEventTarget(e.target);
       const customClickTarget = Boolean(
         target?.closest(
           '.copy-btn, .code-copy-btn, .flow-diagram [data-flow-detail], .katex-display, .prose h2[id], .prose h3[id]'
@@ -731,13 +1552,140 @@ function bindGlobalListeners() {
         target?.closest('a, button, summary, input, textarea, select, canvas')
       );
 
+      const now = performance.now();
+      const clickDist = Math.hypot(e.clientX - lastClickX, e.clientY - lastClickY);
+      const isSecondPress =
+        lastClickTime > 0 && now - lastClickTime < 420 && clickDist < 18;
+      let startedFlowDrag = false;
+
+      clearHoldCharge(state);
+      if (state.drag?.raf) cancelAnimationFrame(state.drag.raf);
+      if (state.dragScrollRaf) {
+        cancelAnimationFrame(state.dragScrollRaf);
+        state.dragScrollRaf = 0;
+      }
+      state.drag = null;
+
       if (
+        !e.altKey &&
+        e.pointerType === 'mouse' &&
+        e.button === 0 &&
+        !e.shiftKey &&
+        isSecondPress &&
+        !target?.closest('a, button, summary, input, textarea, select, canvas, .katex-display, .copy-btn, .code-copy-btn, .flow-expand-btn')
+      ) {
+        const root = getCaptureRoot();
+        const hit = root ? caretAtPoint(e.clientX, e.clientY, root, true) : null;
+        if (hit) {
+          const [wStart, wEnd] = expandWordBounds(hit.node, hit.offset);
+          const drag: DragMeasure = {
+            mode: 'flow',
+            startX: e.clientX,
+            startY: e.clientY,
+            x: e.clientX,
+            y: e.clientY,
+            pointerId: e.pointerId,
+            active: true,
+            raf: 0,
+            capturedText: '',
+            anchorStartNode: hit.node,
+            anchorStartOffset: wStart,
+            anchorEndNode: hit.node,
+            anchorEndOffset: wEnd,
+          };
+          state.drag = drag;
+          document.documentElement.classList.add('vector-measuring');
+          syncDragVectorCapture(state, drag);
+          startedFlowDrag = true;
+          clickStreak = 0;
+        }
+      }
+
+      if (
+        !startedFlowDrag &&
         e.pointerType === 'mouse' &&
         e.button === 0 &&
         !e.shiftKey &&
         isVectorEligible(target)
       ) {
-        state.drag = { startX: e.clientX, startY: e.clientY, active: false };
+        const root = getCaptureRoot();
+        const nearHit =
+          !e.altKey && root ? caretAtPoint(e.clientX, e.clientY, root, true) : null;
+        if (nearHit) {
+          state.drag = {
+            mode: 'flow',
+            startX: e.clientX,
+            startY: e.clientY,
+            x: e.clientX,
+            y: e.clientY,
+            pointerId: e.pointerId,
+            active: false,
+            raf: 0,
+            capturedText: '',
+            anchorStartNode: nearHit.node,
+            anchorStartOffset: nearHit.offset,
+            anchorEndNode: nearHit.node,
+            anchorEndOffset: nearHit.offset,
+          };
+        } else {
+          state.drag = {
+            mode: 'box',
+            startX: e.clientX,
+            startY: e.clientY,
+            x: e.clientX,
+            y: e.clientY,
+            pointerId: e.pointerId,
+            active: false,
+            raf: 0,
+            capturedText: '',
+          };
+        }
+      }
+
+      if (
+        !startedFlowDrag &&
+        !prefersReducedMotion() &&
+        e.isPrimary !== false &&
+        (e.pointerType !== 'mouse' || e.button === 0) &&
+        !e.shiftKey &&
+        !interactive &&
+        !customClickTarget &&
+        isHoldEligible(target)
+      ) {
+        const hold: HoldChargeState = {
+          startX: e.clientX,
+          startY: e.clientY,
+          x: e.clientX,
+          y: e.clientY,
+          pointerId: e.pointerId,
+          startedAt: performance.now(),
+          charging: false,
+          progress: 0,
+        };
+        state.hold = hold;
+        state.holdTimer = window.setTimeout(() => {
+          state.holdTimer = 0;
+          if (state.hold !== hold || state.drag?.active) return;
+          hold.charging = true;
+          state.drag = null;
+          document.documentElement.classList.add('fabric-dragging');
+          const wave = getHexWave();
+          if (!wave || !document.documentElement.classList.contains('wave-ready')) return;
+
+          const chargeStart = performance.now();
+          const tickHold = (now: number) => {
+            if (state.hold !== hold || !hold.charging) return;
+            hold.progress = Math.min(1, (now - chargeStart) / HOLD_RAMP_MS);
+            wave.setCharge(hold.x, hold.y, hold.progress);
+            if (hold.progress < 1) {
+              state.holdRaf = requestAnimationFrame(tickHold);
+            } else {
+              state.holdRaf = 0;
+            }
+          };
+          wave.setCharge(hold.x, hold.y, 0.02);
+          state.holdRaf = requestAnimationFrame(tickHold);
+        }, HOLD_DELAY_MS);
       }
 
       if (e.shiftKey && !interactive) {
@@ -746,7 +1694,11 @@ function bindGlobalListeners() {
         return;
       }
 
-      const now = performance.now();
+      if (startedFlowDrag) {
+        lastClickTime = 0;
+        return;
+      }
+
       const dist = Math.hypot(e.clientX - lastClickX, e.clientY - lastClickY);
       if (!interactive && now - lastClickTime < 420 && dist < 32) {
         clickStreak++;
@@ -772,9 +1724,38 @@ function bindGlobalListeners() {
     { passive: true }
   );
 
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (performance.now() < state.suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        state.suppressClickUntil = 0;
+      }
+    },
+    true
+  );
+
   document.addEventListener('click', (e) => {
-    const target = e.target as HTMLElement | null;
+    const target = resolveEventTarget(e.target);
     if (!target) return;
+
+    if (target.closest('[data-lightbox-close]')) {
+      closeMediaLightbox();
+      return;
+    }
+
+    const lightboxAnchor = target.closest<HTMLAnchorElement>('#media-lightbox-stage a[href]');
+    if (lightboxAnchor && lightboxAnchor.getAttribute('href') !== '#') {
+      closeMediaLightbox(false);
+    }
+
+    const expandBtn = target.closest<HTMLElement>('.flow-expand-btn');
+    if (expandBtn) {
+      const fig = expandBtn.closest<HTMLElement>('.flow-diagram');
+      if (fig) openMediaLightbox(fig, expandBtn);
+      return;
+    }
 
     const copyBtn = target.closest<HTMLElement>('.copy-btn, .code-copy-btn');
     if (copyBtn) {
@@ -786,6 +1767,12 @@ function bindGlobalListeners() {
 
     const hasSelection = Boolean(window.getSelection()?.toString().trim());
     if (hasSelection) return;
+
+    const proseImg = target.closest<HTMLImageElement>('.prose img');
+    if (proseImg && !proseImg.closest('a, #media-lightbox')) {
+      openMediaLightbox(proseImg, proseImg);
+      return;
+    }
 
     const mathBlock = target.closest<HTMLElement>('.katex-display');
     if (mathBlock) {
@@ -837,9 +1824,56 @@ function bindGlobalListeners() {
     }
   });
 
-  window.addEventListener('pointerup', () => clearVectorRuler(state), { passive: true });
-  window.addEventListener('pointercancel', () => clearVectorRuler(state), { passive: true });
-  window.addEventListener('blur', () => clearVectorRuler(state));
+  document.addEventListener('dragstart', (e) => {
+    if (state.drag || state.hold) {
+      e.preventDefault();
+    }
+  });
+
+  window.addEventListener(
+    'pointerup',
+    (e) => {
+      releaseHoldCharge(state, e.pointerId, e.clientX, e.clientY);
+      const drag = state.drag;
+      if (drag && drag.pointerId === e.pointerId && drag.active) {
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        syncDragVectorCapture(state, drag);
+        state.suppressClickUntil = performance.now() + 200;
+        const captured = drag.capturedText;
+        if (captured) {
+          if (navigator.clipboard) {
+            void navigator.clipboard.writeText(captured).catch(() => {});
+          }
+          const n = captured.length;
+          flashToast(`COPIED // ${n} ${n === 1 ? 'CHAR' : 'CHARS'}`);
+          runHexEffect('pulse', e.clientX, e.clientY);
+          playAudioTone('copy');
+          clearVectorRuler(state, true);
+          return;
+        }
+      }
+      clearVectorRuler(state);
+    },
+    { passive: true }
+  );
+  window.addEventListener(
+    'pointercancel',
+    () => {
+      clearHoldCharge(state);
+      clearVectorRuler(state);
+    },
+    { passive: true }
+  );
+  window.addEventListener('blur', () => {
+    clearHoldCharge(state);
+    clearVectorRuler(state);
+  });
+  document.addEventListener('astro:before-swap', () => {
+    clearHoldCharge(state);
+    clearVectorRuler(state);
+    closeMediaLightbox(false);
+  });
 
   window.addEventListener('yash:hexpulse', (e) => {
     const d = (e as CustomEvent<{ x?: number; y?: number; sound?: boolean }>).detail;
@@ -860,6 +1894,16 @@ function bindGlobalListeners() {
     () => {
       markActivity();
       state.rectsDirty = true;
+      const sy = window.scrollY;
+      const dy = sy - state.lastScrollY;
+      state.lastScrollY = sy;
+      clearHoldCharge(state);
+      if (!prefersReducedMotion() && performance.now() - state.pageLoadedAt > 250) {
+        const wave = getHexWave();
+        if (wave && document.documentElement.classList.contains('wave-ready')) {
+          wave.addScrollWake(dy);
+        }
+      }
     },
     { passive: true }
   );
@@ -953,6 +1997,10 @@ function bindGlobalListeners() {
     if (isEditableTarget(e.target)) return;
 
     if (e.key === 'Escape') {
+      if (document.documentElement.classList.contains('lightbox-open')) {
+        closeMediaLightbox();
+        return;
+      }
       if (state.radarActive) setRadarMode(false, false);
       if (state.crosshairActive) setCrosshairMode(false, false);
       if (state.contrailActive) setContrailMode(false, false);
@@ -1050,9 +2098,11 @@ function bindGlobalListeners() {
   }, 5500);
 }
 
-function setupFlowDiagrams() {
-  const diagrams = document.querySelectorAll<HTMLElement>('.flow-diagram');
+function setupFlowDiagrams(root: ParentNode = document) {
+  const diagrams = root.querySelectorAll<HTMLElement>('.flow-diagram');
   diagrams.forEach((fig) => {
+    if (fig.dataset.flowBound === '1') return;
+    fig.dataset.flowBound = '1';
     const readout = fig.querySelector<HTMLElement>('[data-flow-readout]');
     const items = fig.querySelectorAll<HTMLElement>('[data-flow-detail]');
     if (!readout || !items.length) return;
@@ -1084,6 +2134,10 @@ export function initTelemetry() {
   bindGlobalListeners();
   const state = getState();
   state.rectsDirty = true;
+  state.lastScrollY = window.scrollY;
+  state.pageLoadedAt = performance.now();
+  clearHoldCharge(state);
+  closeMediaLightbox(false);
 
   const waveCanvas = document.getElementById('hex-wave-canvas') as HTMLCanvasElement | null;
   if (waveCanvas) {

@@ -147,7 +147,10 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
       <span id="ch-tick-y" class="ch-tick ch-tick-y">Y:0000</span>
     </div>
     <div id="contrail-layer" aria-hidden="true" />
+    <div id="vector-select-layer" aria-hidden="true" />
     <svg id="vector-ruler" aria-hidden="true">
+      <rect id="vr-box" x="0" y="0" width="0" height="0" />
+      <path id="vr-brackets" d="" />
       <line id="vr-line" x1="0" y1="0" x2="0" y2="0" />
       <circle id="vr-origin" cx="0" cy="0" r="3" />
       <circle id="vr-tip" cx="0" cy="0" r="4.5" />
@@ -162,6 +165,21 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
     <footer>
       <p>© {new Date().getFullYear()} Yashwanth</p>
     </footer>
+    <div id="media-lightbox" role="dialog" aria-modal="true" aria-label="Media preview" hidden>
+      <div class="media-lightbox-backdrop" data-lightbox-close></div>
+      <div class="media-lightbox-panel">
+        <div class="media-lightbox-bar">
+          <span id="media-lightbox-label">MEDIA // PREVIEW</span>
+          <button
+            type="button"
+            class="media-lightbox-close"
+            data-lightbox-close
+            aria-label="Close preview"
+          >[x]</button>
+        </div>
+        <div class="media-lightbox-stage" id="media-lightbox-stage"></div>
+      </div>
+    </div>
 
     <script>
       import { initTelemetry } from '../scripts/telemetry';
