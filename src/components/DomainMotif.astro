@@ -1,0 +1,69 @@
+---
+interface Props {
+  id: string;
+}
+
+const { id } = Astro.props;
+---
+
+{id === 'strikeengine' && (
+  <div class="domain-motif" aria-hidden="true">
+    <svg viewBox="0 0 600 180" preserveAspectRatio="xMaxYMid slice" fill="none">
+      <g stroke="currentColor" stroke-width="1" stroke-opacity="0.38">
+        <line x1="340" y1="90" x2="580" y2="90" stroke-dasharray="6 5" />
+        <path d="M405 56 H435 V62 M485 56 H515 V62" />
+        <path d="M415 32 H442 M478 32 H505" />
+        <path d="M405 124 H435 V118 M485 124 H515 V118" />
+        <path d="M415 148 H442 M478 148 H505" />
+        <polygon points="460,82 468,90 460,98 452,90" />
+        <circle cx="460" cy="90" r="54" stroke-opacity="0.16" stroke-dasharray="3 4" />
+      </g>
+    </svg>
+  </div>
+)}
+
+{id === 'strikecem' && (
+  <div class="domain-motif" aria-hidden="true">
+    <svg viewBox="0 0 600 180" preserveAspectRatio="xMaxYMid slice" fill="none">
+      <g stroke="currentColor" stroke-width="1">
+        <circle cx="485" cy="92" r="28" stroke-opacity="0.34" />
+        <circle cx="485" cy="92" r="56" stroke-opacity="0.24" stroke-dasharray="4 4" />
+        <circle cx="485" cy="92" r="84" stroke-opacity="0.18" />
+        <line x1="385" y1="92" x2="585" y2="92" stroke-opacity="0.22" />
+        <line x1="485" y1="-4" x2="485" y2="184" stroke-opacity="0.22" />
+        <path d="M485 92 L542 40 M485 92 L552 128" stroke-opacity="0.36" stroke-dasharray="3 3" />
+      </g>
+    </svg>
+  </div>
+)}
+
+{id === 'libxtm' && (
+  <div class="domain-motif" aria-hidden="true">
+    <svg viewBox="0 0 600 180" preserveAspectRatio="xMaxYMid slice" fill="none">
+      <g stroke="currentColor" stroke-width="1">
+        <path d="M290 155 C340 120 390 132 435 96 C475 64 525 80 590 36" stroke-opacity="0.34" />
+        <path d="M320 172 C365 138 415 144 456 112 C495 82 540 94 596 58" stroke-opacity="0.26" />
+        <path d="M355 182 C400 156 442 158 478 130 C512 104 552 114 600 84" stroke-opacity="0.2" />
+        <rect x="448" y="34" width="64" height="64" stroke-opacity="0.28" stroke-dasharray="3 3" />
+        <line x1="480" y1="34" x2="480" y2="98" stroke-opacity="0.22" />
+        <line x1="448" y1="66" x2="512" y2="66" stroke-opacity="0.22" />
+      </g>
+    </svg>
+  </div>
+)}
+
+{id === 'mosaic' && (
+  <div class="domain-motif" aria-hidden="true">
+    <svg viewBox="0 0 600 180" preserveAspectRatio="xMaxYMid slice" fill="none">
+      <g stroke="currentColor" stroke-width="1">
+        <rect x="372" y="28" width="54" height="18" rx="3" stroke-opacity="0.36" />
+        <rect x="440" y="28" width="54" height="18" rx="3" stroke-opacity="0.36" />
+        <rect x="508" y="28" width="54" height="18" rx="3" stroke-opacity="0.24" stroke-dasharray="3 3" />
+        <rect x="356" y="76" width="104" height="22" rx="3" stroke-opacity="0.3" />
+        <rect x="472" y="76" width="104" height="22" rx="3" stroke-opacity="0.3" />
+        <rect x="340" y="128" width="244" height="24" rx="3" stroke-opacity="0.22" />
+        <path d="M399 46 V76 M467 46 V76 M535 46 V76 M408 98 V128 M524 98 V128" stroke-opacity="0.26" stroke-dasharray="2 3" />
+      </g>
+    </svg>
+  </div>
+)}

@@ -1,5 +1,6 @@
 ---
 import '../styles/global.css';
+import '../styles/project-theme.css';
 import jetbrainsLatinWoff2 from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url';
 import { ClientRouter } from 'astro:transitions';
 import SiteNav from '../components/SiteNav.astro';
@@ -13,6 +14,10 @@ interface Props {
   pubDate?: Date;
   tags?: string[];
   repo?: string;
+  themeId?: string;
+  themeColor?: string;
+  programmingLanguage?: string;
+  applicationCategory?: string;
 }
 
 const {
@@ -23,7 +28,11 @@ const {
   type = 'website',
   pubDate,
   tags = [],
-  repo
+  repo,
+  themeId,
+  themeColor,
+  programmingLanguage,
+  applicationCategory,
 } = Astro.props;
 
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
@@ -86,6 +95,8 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
     "description": description,
     "url": canonicalURL.toString(),
     "codeRepository": repo || "https://github.com/yashwk",
+    "programmingLanguage": programmingLanguage || undefined,
+    "applicationCategory": applicationCategory || undefined,
     "keywords": tags && tags.length > 0 ? tags.join(', ') : undefined,
     "author": {
       "@type": "Person",
@@ -97,7 +108,7 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
 ---
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-project-theme={themeId || undefined}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -106,7 +117,7 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="theme-color" content="#101215" />
+    <meta name="theme-color" content={themeColor || '#101215'} />
     <link rel="preload" as="font" type="font/woff2" href={jetbrainsLatinWoff2} crossorigin />
     <link rel="canonical" href={canonicalURL} />
     <link rel="sitemap" href="/sitemap-index.xml" />
@@ -144,12 +155,16 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
     <div id="crosshair-hud" aria-hidden="true">
       <div class="ch-line ch-h" />
       <div class="ch-line ch-v" />
+      <div id="ch-caliper" class="ch-caliper" />
+      <span id="ch-info" class="ch-info" />
       <span id="ch-tick-x" class="ch-tick ch-tick-x">X:0000</span>
       <span id="ch-tick-y" class="ch-tick ch-tick-y">Y:0000</span>
     </div>
     <div id="contrail-layer" aria-hidden="true" />
     <div id="vector-select-layer" aria-hidden="true" />
     <svg id="vector-ruler" aria-hidden="true">
+      <line id="vr-snap-x" x1="0" y1="0" x2="0" y2="0" />
+      <line id="vr-snap-y" x1="0" y1="0" x2="0" y2="0" />
       <rect id="vr-box" x="0" y="0" width="0" height="0" />
       <path id="vr-brackets" d="" />
       <line id="vr-line" x1="0" y1="0" x2="0" y2="0" />
@@ -252,6 +267,26 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
         });
       }
 
+      function restoreFlowDiagramStepFromUrl() {
+        const stepParam = new URLSearchParams(window.location.search).get('step');
+        if (!stepParam) return;
+        const sep = stepParam.lastIndexOf(':');
+        if (sep <= 0) return;
+        const diagId = stepParam.slice(0, sep);
+        const stepNum = Number.parseInt(stepParam.slice(sep + 1), 10);
+        if (!Number.isFinite(stepNum) || stepNum < 1) return;
+        const fig = document.querySelector<HTMLElement>(`.flow-diagram[data-flow-diagram="${diagId}"]`);
+        if (!fig) return;
+        const readout = fig.querySelector<HTMLElement>('[data-flow-readout]');
+        const items = fig.querySelectorAll<HTMLElement>('[data-flow-detail]');
+        const target = items[stepNum - 1];
+        if (!target) return;
+        const detail = target.dataset.flowDetail;
+        if (!detail) return;
+        items.forEach((n) => n.classList.toggle('is-active', n === target));
+        if (readout) readout.textContent = detail;
+      }
+
       function setupReadingProgress() {
         const progressBar = document.getElementById('reading-progress');
         if (!progressBar) return;
@@ -342,8 +377,75 @@ if (type === 'article' || (Astro.url.pathname.startsWith('/blog/') && Astro.url.
         }
       }
 
+      function setupProjectHoverThemes() {
+        const cards = document.querySelectorAll<HTMLElement>('.project-card[data-project-theme]');
+        if (!cards.length) return;
+        const html = document.documentElement;
+        const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+        const META_COLORS: Record<string, string> = {
+          strikeengine: '#38bdf8',
+          strikecem: '#2dd4bf',
+          libxtm: '#f59e0b',
+          mosaic: '#a78bfa',
+        };
+        const baseTheme = html.dataset.projectTheme || '';
+        const baseColor = themeMeta?.content || '#101215';
+        let revertTimer = 0;
+
+        const applyHoverTheme = (id: string) => {
+          if (revertTimer) {
+            window.clearTimeout(revertTimer);
+            revertTimer = 0;
+          }
+          if ((html.dataset.projectTheme || '') === id) return;
+          if (id) {
+            html.dataset.hoverPreview = 'true';
+            html.dataset.projectTheme = id;
+          } else {
+            delete html.dataset.hoverPreview;
+            delete html.dataset.projectTheme;
+          }
+          if (themeMeta) {
+            themeMeta.content = (id && META_COLORS[id]) || baseColor;
+          }
+          window.dispatchEvent(new CustomEvent('yash:themechange'));
+        };
+
+        const scheduleRevert = () => {
+          if (revertTimer) window.clearTimeout(revertTimer);
+          revertTimer = window.setTimeout(() => {
+            revertTimer = 0;
+            applyHoverTheme(baseTheme);
+          }, 120);
+        };
+
+        cards.forEach((card) => {
+          const id = card.dataset.projectTheme || '';
+          if (!id || card.dataset.hoverThemeBound === '1') return;
+          card.dataset.hoverThemeBound = '1';
+          card.addEventListener('pointerover', () => applyHoverTheme(id), { passive: true });
+          card.addEventListener('focusin', () => applyHoverTheme(id), { passive: true });
+          card.addEventListener('pointerleave', scheduleRevert, { passive: true });
+          card.addEventListener('focusout', scheduleRevert, { passive: true });
+        });
+
+        const w = window as any;
+        if (w.__clearHoverThemeTimer) {
+          document.removeEventListener('astro:before-swap', w.__clearHoverThemeTimer);
+        }
+        w.__clearHoverThemeTimer = () => {
+          if (revertTimer) {
+            window.clearTimeout(revertTimer);
+            revertTimer = 0;
+          }
+        };
+        document.addEventListener('astro:before-swap', w.__clearHoverThemeTimer, { once: true });
+      }
+
       document.addEventListener('astro:page-load', () => {
+        setupProjectHoverThemes();
         setupReadingProgress();
+        restoreFlowDiagramStepFromUrl();
         runBootScramble();
         if (telemetryReady) {
           void import('../scripts/telemetry').then(({ initTelemetry }) => initTelemetry());

@@ -3,6 +3,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import '../../styles/prose.css';
 import { getCollection, render } from 'astro:content';
 import ProjectIcon from '../../components/ProjectIcon.astro';
+import DomainMotif from '../../components/DomainMotif.astro';
 
 export async function getStaticPaths() {
   const allProjects = await getCollection('projects');
@@ -32,12 +33,17 @@ const otherProjects = allProjects.filter((p) => p.id !== project.id);
   type="software"
   repo={project.data.repo}
   tags={project.data.tags}
+  themeId={project.id}
+  themeColor={project.data.themeColor}
+  programmingLanguage={project.data.programmingLanguage}
+  applicationCategory={project.data.applicationCategory}
 >
   <nav class="breadcrumb-nav" style="margin-bottom: 1.5rem;">
     <a href="/projects/">&larr; Back to all projects</a>
   </nav>
 
   <header class="project-detail-hero">
+    <DomainMotif id={project.id} />
     <ProjectIcon
       id={project.id}
       icon={project.data.icon}

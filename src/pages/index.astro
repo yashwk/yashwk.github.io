@@ -2,6 +2,7 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { getCollection, render } from 'astro:content';
 import ProjectIcon from '../components/ProjectIcon.astro';
+import DomainMotif from '../components/DomainMotif.astro';
 
 const posts = await getCollection('blog');
 const sortedPosts = posts.sort(
@@ -44,7 +45,8 @@ function formatDate(date: Date) {
     <h2>Projects</h2>
     <div class="projects-grid">
       {projects.map((project) => (
-        <article class="project-card">
+        <article class="project-card" data-project-theme={project.id}>
+          <DomainMotif id={project.id} />
           <div class="project-header">
             <div class="project-title-wrapper">
               <ProjectIcon

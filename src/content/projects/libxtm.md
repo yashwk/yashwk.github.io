@@ -5,6 +5,19 @@ description: "A C++20 geospatial terrain compression library and CLI featuring a
 icon: "/icons/libxtm.svg"
 repo: "https://github.com/yashwk/libxtm"
 blogSlug: "terrain-compression-in-libxtm"
+themeColor: "#f59e0b"
+domainBadge: "GEOSPATIAL CODEC // RANDOM-ACCESS ROI"
+programmingLanguage: "C++20, Python"
+applicationCategory: "Terrain Compression Library"
+specs:
+  - label: "Container"
+    value: ".xtm Indexed"
+  - label: "Partition"
+    value: "Quadtree Blocks"
+  - label: "Decoding"
+    value: "Random-Access ROI"
+  - label: "Bindings"
+    value: "GDAL / nanobind"
 tags: ["Geospatial Compression", "C++20", "GDAL", "Quadtree", "Python / nanobind", "Terrain Elevation"]
 order: 3
 ---

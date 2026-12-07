@@ -18,10 +18,127 @@ interface HexGrid {
   uNext: Float32Array;
 }
 
+type CellShape = 'hex' | 'chevron' | 'tri' | 'quad' | 'tensor';
+type RgbTuple = [number, number, number];
+
+const VERT_COUNT = 6;
+const MORPH_DURATION_MS = 320;
+
+function samplePolygonPerimeter(verts: ReadonlyArray<readonly [number, number]>): Float64Array {
+  const m = verts.length;
+  const edgeLens: number[] = [];
+  let total = 0;
+  for (let i = 0; i < m; i++) {
+    const a = verts[i];
+    const b = verts[(i + 1) % m];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    edgeLens.push(len);
+    total += len;
+  }
+  const out = new Float64Array(VERT_COUNT * 2);
+  let curEdge = 0;
+  let curAccum = 0;
+  for (let k = 0; k < VERT_COUNT; k++) {
+    const target = (k / VERT_COUNT) * total;
+    while (curEdge < m - 1 && curAccum + edgeLens[curEdge] < target) {
+      curAccum += edgeLens[curEdge];
+      curEdge++;
+    }
+    const a = verts[curEdge];
+    const b = verts[(curEdge + 1) % m];
+    const elen = edgeLens[curEdge] || 1;
+    const u = Math.min(1, Math.max(0, (target - curAccum) / elen));
+    out[k * 2] = a[0] + (b[0] - a[0]) * u;
+    out[k * 2 + 1] = a[1] + (b[1] - a[1]) * u;
+  }
+  return out;
+}
+
+const W_UNIT = SQRT3 / 2;
+const SHAPE_TABLES = {
+  hex: samplePolygonPerimeter([
+    [0, -1],
+    [W_UNIT, -0.5],
+    [W_UNIT, 0.5],
+    [0, 1],
+    [-W_UNIT, 0.5],
+    [-W_UNIT, -0.5],
+  ]),
+  chevron: samplePolygonPerimeter([
+    [0, -0.96],
+    [W_UNIT * 0.92, 0.72],
+    [0, 0.22],
+    [-W_UNIT * 0.92, 0.72],
+  ]),
+  tri0: samplePolygonPerimeter([
+    [0, -0.95],
+    [W_UNIT * 0.96, 0.64],
+    [-W_UNIT * 0.96, 0.64],
+  ]),
+  tri1: samplePolygonPerimeter([
+    [0, -0.64],
+    [W_UNIT * 0.96, -0.64],
+    [0, 0.95],
+    [-W_UNIT * 0.96, -0.64],
+  ]),
+  quad: samplePolygonPerimeter([
+    [0, -0.76],
+    [0.76, -0.76],
+    [0.76, 0.76],
+    [-0.76, 0.76],
+    [-0.76, -0.76],
+  ]),
+  tensor: samplePolygonPerimeter([
+    [0, -0.58],
+    [0.72, -0.58],
+    [0.94, -0.36],
+    [0.94, 0.36],
+    [0.72, 0.58],
+    [-0.72, 0.58],
+    [-0.94, 0.36],
+    [-0.94, -0.36],
+    [-0.72, -0.58],
+  ]),
+};
+
+function getUnitTable(shape: CellShape, idx: number): Float64Array {
+  if (shape === 'tri') return (idx & 1) === 1 ? SHAPE_TABLES.tri1 : SHAPE_TABLES.tri0;
+  if (shape === 'chevron') return SHAPE_TABLES.chevron;
+  if (shape === 'quad') return SHAPE_TABLES.quad;
+  if (shape === 'tensor') return SHAPE_TABLES.tensor;
+  return SHAPE_TABLES.hex;
+}
+
+const THEME_RGB: Record<string, { accent: RgbTuple; hover: RgbTuple }> = {
+  strikeengine: { accent: [56, 189, 248], hover: [125, 211, 252] },
+  strikecem: { accent: [45, 212, 191], hover: [94, 234, 212] },
+  libxtm: { accent: [245, 158, 11], hover: [251, 191, 36] },
+  mosaic: { accent: [167, 139, 250], hover: [196, 181, 253] },
+};
+const DEFAULT_THEME_RGB = { accent: [90, 161, 242] as RgbTuple, hover: [118, 177, 244] as RgbTuple };
+
+function resolveThemeShape(theme: string | undefined): CellShape {
+  switch (theme) {
+    case 'strikeengine':
+      return 'chevron';
+    case 'strikecem':
+      return 'tri';
+    case 'libxtm':
+      return 'quad';
+    case 'mosaic':
+      return 'tensor';
+    default:
+      return 'hex';
+  }
+}
+
 class HexWaveEngine {
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
   private ambientCanvas: HTMLCanvasElement | null = null;
+  private prevAmbientCanvas: HTMLCanvasElement | null = null;
+  private ambientCache = new Map<CellShape, HTMLCanvasElement>();
+  private prewarmTimer = 0;
   private grid: HexGrid | null = null;
   private running = false;
   private cursorX = -9999;
@@ -37,8 +154,131 @@ class HexWaveEngine {
   private lastScrollWakeTime = 0;
   private accumulator = 0;
   private lastFrameTime = 0;
+  private accentRgb = '90, 161, 242';
+  private accentHoverRgb = '118, 177, 244';
+  private atmoAlpha = 0;
+  private fromAtmoAlpha = 0;
+  private targetAtmoAlpha = 0;
+  private curAccentTuple: RgbTuple = [90, 161, 242];
+  private fromAccentTuple: RgbTuple = [90, 161, 242];
+  private targetAccentTuple: RgbTuple = [90, 161, 242];
+  private curHoverTuple: RgbTuple = [118, 177, 244];
+  private fromHoverTuple: RgbTuple = [118, 177, 244];
+  private targetHoverTuple: RgbTuple = [118, 177, 244];
+  private cellShape: CellShape = 'hex';
+  private snapUnit0 = new Float64Array(SHAPE_TABLES.hex);
+  private snapUnit1 = new Float64Array(SHAPE_TABLES.hex);
+  private morphStart = 0;
+  private morphEase = 1;
+  private mountedOnce = false;
+  private polyBuf = new Float64Array(VERT_COUNT * 2);
+
+  syncTheme() {
+    const theme = document.documentElement.dataset.projectTheme || '';
+    const palette = THEME_RGB[theme] || DEFAULT_THEME_RGB;
+    const nextAccentTuple = palette.accent;
+    const nextHoverTuple = palette.hover;
+    const nextShape = resolveThemeShape(theme);
+    const nextAtmo = theme ? 0.11 : 0;
+
+    const shapeChanged = nextShape !== this.cellShape;
+    const colorChanged =
+      nextAccentTuple[0] !== this.targetAccentTuple[0] ||
+      nextAccentTuple[1] !== this.targetAccentTuple[1] ||
+      nextAccentTuple[2] !== this.targetAccentTuple[2];
+
+    if (!this.mountedOnce || (!shapeChanged && !colorChanged)) {
+      this.cellShape = nextShape;
+      this.atmoAlpha = nextAtmo;
+      this.fromAtmoAlpha = nextAtmo;
+      this.targetAtmoAlpha = nextAtmo;
+      this.snapUnit0.set(getUnitTable(nextShape, 0));
+      this.snapUnit1.set(getUnitTable(nextShape, 1));
+      this.curAccentTuple = [...nextAccentTuple];
+      this.fromAccentTuple = [...nextAccentTuple];
+      this.targetAccentTuple = [...nextAccentTuple];
+      this.curHoverTuple = [...nextHoverTuple];
+      this.fromHoverTuple = [...nextHoverTuple];
+      this.targetHoverTuple = [...nextHoverTuple];
+      this.accentRgb = nextAccentTuple.join(', ');
+      this.accentHoverRgb = nextHoverTuple.join(', ');
+      this.morphStart = 0;
+      this.morphEase = 1;
+      if (shapeChanged && this.grid) {
+        this.ambientCanvas = this.getOrBuildAmbient(nextShape);
+      }
+      if ((shapeChanged || colorChanged) && this.canvas && !this.running) this.render();
+      return;
+    }
+
+    // Snapshot current interpolated geometry & colors for jitter-free chained morphs
+    const e = this.morphStart > 0 ? this.morphEase : 1;
+    const prevT0 = getUnitTable(this.cellShape, 0);
+    const prevT1 = getUnitTable(this.cellShape, 1);
+    for (let k = 0; k < VERT_COUNT * 2; k++) {
+      this.snapUnit0[k] = this.snapUnit0[k] + (prevT0[k] - this.snapUnit0[k]) * e;
+      this.snapUnit1[k] = this.snapUnit1[k] + (prevT1[k] - this.snapUnit1[k]) * e;
+    }
+    this.fromAccentTuple = [...this.curAccentTuple];
+    this.targetAccentTuple = [...nextAccentTuple];
+    this.fromHoverTuple = [...this.curHoverTuple];
+    this.targetHoverTuple = [...nextHoverTuple];
+    this.fromAtmoAlpha = this.atmoAlpha;
+    this.targetAtmoAlpha = nextAtmo;
+    this.cellShape = nextShape;
+    this.morphStart = performance.now();
+    this.morphEase = 0;
+
+    if (shapeChanged && this.grid) {
+      this.prevAmbientCanvas = this.ambientCanvas;
+      this.ambientCanvas = this.getOrBuildAmbient(nextShape);
+    } else {
+      this.prevAmbientCanvas = null;
+    }
+
+    if (this.grid && this.cursorX > -500) {
+      this.addHoverWake(this.cursorX, this.cursorY, 54, 0.065);
+    }
+    if (!this.running) this.render();
+    this.wake();
+  }
+
+  private advanceMorph(now: number) {
+    if (!this.morphStart) {
+      this.morphEase = 1;
+      return;
+    }
+    const raw = (now - this.morphStart) / MORPH_DURATION_MS;
+    if (raw >= 1) {
+      this.morphStart = 0;
+      this.morphEase = 1;
+      this.prevAmbientCanvas = null;
+      this.atmoAlpha = this.targetAtmoAlpha;
+      this.curAccentTuple = [...this.targetAccentTuple];
+      this.curHoverTuple = [...this.targetHoverTuple];
+      this.accentRgb = this.curAccentTuple.join(', ');
+      this.accentHoverRgb = this.curHoverTuple.join(', ');
+      return;
+    }
+    const u = Math.max(0, raw);
+    const e = 1 - Math.pow(1 - u, 3);
+    this.morphEase = e;
+    this.atmoAlpha = this.fromAtmoAlpha + (this.targetAtmoAlpha - this.fromAtmoAlpha) * e;
+    for (let c = 0; c < 3; c++) {
+      this.curAccentTuple[c] = Math.round(
+        this.fromAccentTuple[c] + (this.targetAccentTuple[c] - this.fromAccentTuple[c]) * e
+      );
+      this.curHoverTuple[c] = Math.round(
+        this.fromHoverTuple[c] + (this.targetHoverTuple[c] - this.fromHoverTuple[c]) * e
+      );
+    }
+    this.accentRgb = this.curAccentTuple.join(', ');
+    this.accentHoverRgb = this.curHoverTuple.join(', ');
+  }
 
   mount(canvas: HTMLCanvasElement) {
+    this.syncTheme();
+    this.mountedOnce = true;
     if (this.canvas === canvas && this.grid) {
       document.documentElement.classList.add('wave-ready');
       return;
@@ -94,24 +334,64 @@ class HexWaveEngine {
       uNext: new Float32Array(count),
     };
 
-    const offscreen = this.ambientCanvas || document.createElement('canvas');
-    offscreen.width = Math.round(width * dpr);
-    offscreen.height = Math.round(height * dpr);
+    this.ambientCache.clear();
+    this.ambientCanvas = this.getOrBuildAmbient(this.cellShape);
+    this.prevAmbientCanvas = null;
+    this.scheduleAmbientPrewarm();
+    this.render();
+    this.wake();
+  }
+
+  private scheduleAmbientPrewarm() {
+    if (this.prewarmTimer) window.clearTimeout(this.prewarmTimer);
+    const queue: CellShape[] = ['chevron', 'tri', 'quad', 'tensor', 'hex'];
+    let idx = 0;
+    const stepWarm = () => {
+      this.prewarmTimer = 0;
+      if (!this.grid) return;
+      while (idx < queue.length && this.ambientCache.has(queue[idx])) {
+        idx++;
+      }
+      if (idx < queue.length) {
+        this.getOrBuildAmbient(queue[idx]);
+        idx++;
+        if (idx < queue.length) {
+          this.prewarmTimer = window.setTimeout(stepWarm, 90);
+        }
+      }
+    };
+    this.prewarmTimer = window.setTimeout(stepWarm, 180);
+  }
+
+  private getOrBuildAmbient(shape: CellShape): HTMLCanvasElement | null {
+    const cached = this.ambientCache.get(shape);
+    if (cached) return cached;
+    const g = this.grid;
+    if (!g) return null;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const offscreen = document.createElement('canvas');
+    offscreen.width = Math.round(g.width * dpr);
+    offscreen.height = Math.round(g.height * dpr);
     const octx = offscreen.getContext('2d');
     if (octx) {
       octx.setTransform(dpr, 0, 0, dpr, 0, 0);
       octx.beginPath();
-      for (let i = 0; i < count; i++) {
-        this.traceHex(octx, px[i], py[i], HEX_RADIUS);
+      for (let i = 0; i < g.count; i++) {
+        const tbl = getUnitTable(shape, i);
+        const cx = g.px[i];
+        const cy = g.py[i];
+        octx.moveTo(cx + tbl[0] * HEX_RADIUS, cy + tbl[1] * HEX_RADIUS);
+        for (let k = 1; k < VERT_COUNT; k++) {
+          octx.lineTo(cx + tbl[k * 2] * HEX_RADIUS, cy + tbl[k * 2 + 1] * HEX_RADIUS);
+        }
+        octx.closePath();
       }
       octx.strokeStyle = 'rgba(255, 255, 255, 0.032)';
       octx.lineWidth = 0.85;
       octx.stroke();
-      this.ambientCanvas = offscreen;
+      this.ambientCache.set(shape, offscreen);
     }
-
-    this.render();
-    this.wake();
+    return offscreen;
   }
 
   setCursor(x: number, y: number, injectWake = true) {
@@ -373,15 +653,33 @@ class HexWaveEngine {
     return peak;
   }
 
-  private traceHex(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
-    const w = (r * SQRT3) / 2;
-    const hHalf = r * 0.5;
-    ctx.moveTo(cx, cy - r);
-    ctx.lineTo(cx + w, cy - hHalf);
-    ctx.lineTo(cx + w, cy + hHalf);
-    ctx.lineTo(cx, cy + r);
-    ctx.lineTo(cx - w, cy + hHalf);
-    ctx.lineTo(cx - w, cy - hHalf);
+  private writeMorphedCell(cx: number, cy: number, r: number, idx: number, out: Float64Array): number {
+    const to = getUnitTable(this.cellShape, idx);
+    if (!this.morphStart) {
+      for (let k = 0; k < VERT_COUNT; k++) {
+        out[k * 2] = cx + to[k * 2] * r;
+        out[k * 2 + 1] = cy + to[k * 2 + 1] * r;
+      }
+      return VERT_COUNT;
+    }
+    const from = (idx & 1) === 1 ? this.snapUnit1 : this.snapUnit0;
+    const e = this.morphEase;
+    for (let k = 0; k < VERT_COUNT; k++) {
+      const ux = from[k * 2] + (to[k * 2] - from[k * 2]) * e;
+      const uy = from[k * 2 + 1] + (to[k * 2 + 1] - from[k * 2 + 1]) * e;
+      out[k * 2] = cx + ux * r;
+      out[k * 2 + 1] = cy + uy * r;
+    }
+    return VERT_COUNT;
+  }
+
+  private traceCell(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, idx = 0) {
+    const buf = this.polyBuf;
+    const n = this.writeMorphedCell(cx, cy, r, idx, buf);
+    ctx.moveTo(buf[0], buf[1]);
+    for (let k = 1; k < n; k++) {
+      ctx.lineTo(buf[k * 2], buf[k * 2 + 1]);
+    }
     ctx.closePath();
   }
 
@@ -450,9 +748,8 @@ class HexWaveEngine {
     const minR = Math.max(0, Math.floor((cy - outer) / g.dy));
     const maxR = Math.min(g.rows - 1, Math.ceil((cy + outer) / g.dy) + 1);
 
-    const wHex = (HEX_RADIUS * SQRT3) * 0.5;
-    const hHalf = HEX_RADIUS * 0.5;
     const depthMag = Math.min(1, Math.abs(depth) / 148);
+    const buf = this.polyBuf;
 
     ctx.lineWidth = 0.9;
 
@@ -466,20 +763,20 @@ class HexWaveEngine {
         const dist = Math.hypot(dx, dy);
         if (dist > outer) continue;
 
-        const p0 = this.projectFabricPoint(hx, hy - HEX_RADIUS, cx, cy, radius, depth);
-        const p1 = this.projectFabricPoint(hx + wHex, hy - hHalf, cx, cy, radius, depth);
-        const p2 = this.projectFabricPoint(hx + wHex, hy + hHalf, cx, cy, radius, depth);
-        const p3 = this.projectFabricPoint(hx, hy + HEX_RADIUS, cx, cy, radius, depth);
-        const p4 = this.projectFabricPoint(hx - wHex, hy + hHalf, cx, cy, radius, depth);
-        const p5 = this.projectFabricPoint(hx - wHex, hy - hHalf, cx, cy, radius, depth);
-
+        const n = this.writeMorphedCell(hx, hy, HEX_RADIUS, i, buf);
         ctx.beginPath();
-        ctx.moveTo(p0[0], p0[1]);
-        ctx.lineTo(p1[0], p1[1]);
-        ctx.lineTo(p2[0], p2[1]);
-        ctx.lineTo(p3[0], p3[1]);
-        ctx.lineTo(p4[0], p4[1]);
-        ctx.lineTo(p5[0], p5[1]);
+        for (let k = 0; k < n; k++) {
+          const [pxk, pyk] = this.projectFabricPoint(
+            buf[k * 2],
+            buf[k * 2 + 1],
+            cx,
+            cy,
+            radius,
+            depth
+          );
+          if (k === 0) ctx.moveTo(pxk, pyk);
+          else ctx.lineTo(pxk, pyk);
+        }
         ctx.closePath();
 
         if (dist < radius) {
@@ -502,13 +799,13 @@ class HexWaveEngine {
               ctx.fill();
             }
             if (slopeTint > 0.012) {
-              ctx.fillStyle = `rgba(90, 161, 242, ${slopeTint.toFixed(3)})`;
+              ctx.fillStyle = `rgba(${this.accentRgb}, ${slopeTint.toFixed(3)})`;
               ctx.fill();
             }
 
             const strokeA = Math.min(0.4, 0.04 + slope * 0.28 * depthMag);
             if (slope > 0.12) {
-              ctx.strokeStyle = `rgba(128, 186, 250, ${strokeA.toFixed(3)})`;
+              ctx.strokeStyle = `rgba(${this.accentHoverRgb}, ${strokeA.toFixed(3)})`;
             } else {
               const spotRim = Math.max(0, 1 - t) * 0.045 * (1 - bowl);
               const dimWhite = Math.max(0.028, 0.052 - bowl * 0.018 + slope * 0.08 + spotRim);
@@ -517,10 +814,10 @@ class HexWaveEngine {
           } else {
             const crestA = Math.min(0.16, bowl * 0.14 * depthMag);
             if (crestA > 0.01) {
-              ctx.fillStyle = `rgba(90, 161, 242, ${crestA.toFixed(3)})`;
+              ctx.fillStyle = `rgba(${this.accentRgb}, ${crestA.toFixed(3)})`;
               ctx.fill();
             }
-            ctx.strokeStyle = `rgba(118, 177, 244, ${(0.06 + bowl * 0.28 * depthMag).toFixed(3)})`;
+            ctx.strokeStyle = `rgba(${this.accentHoverRgb}, ${(0.06 + bowl * 0.28 * depthMag).toFixed(3)})`;
           }
         } else {
           const rimT = 1 - Math.min(1, dist / 260);
@@ -538,7 +835,16 @@ class HexWaveEngine {
     const ctx = this.ctx;
     if (!g || !ctx) return;
 
+    this.advanceMorph(performance.now());
     ctx.clearRect(0, 0, g.width, g.height);
+
+    if (this.atmoAlpha > 0.004) {
+      const atmo = ctx.createRadialGradient(g.width * 0.5, -40, 0, g.width * 0.5, -40, 560);
+      atmo.addColorStop(0, `rgba(${this.accentRgb}, ${this.atmoAlpha.toFixed(3)})`);
+      atmo.addColorStop(1, `rgba(${this.accentRgb}, 0)`);
+      ctx.fillStyle = atmo;
+      ctx.fillRect(0, 0, g.width, Math.min(g.height, 560));
+    }
 
     const fabric = this.getActiveFabric();
     const fabricOuter = fabric ? fabric.radius + HEX_RADIUS * 1.25 : 0;
@@ -548,23 +854,35 @@ class HexWaveEngine {
     const spotR2 = spotR * spotR;
     const { px, py, u, count } = g;
 
-    // 1. Blit pre-rendered ambient hex lattice in one drawImage call
-    if (this.ambientCanvas) {
-      ctx.drawImage(this.ambientCanvas, 0, 0, g.width, g.height);
-      if (fabric) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'destination-out';
-        const eraseR = fabric.radius + HEX_RADIUS * 0.55;
-        const mask = ctx.createRadialGradient(fabric.x, fabric.y, 0, fabric.x, fabric.y, eraseR);
-        mask.addColorStop(0, 'rgba(0, 0, 0, 1)');
-        mask.addColorStop(0.88, 'rgba(0, 0, 0, 1)');
-        mask.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = mask;
-        ctx.beginPath();
-        ctx.arc(fabric.x, fabric.y, eraseR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+    // 1. Ambient lattice: instant offscreen cache blit, cross-fading cached layers cleanly during morph
+    if (this.morphStart > 0 && this.prevAmbientCanvas && this.ambientCanvas) {
+      const aOld = 1 - this.morphEase;
+      if (aOld > 0.02) {
+        ctx.globalAlpha = aOld;
+        ctx.drawImage(this.prevAmbientCanvas, 0, 0, g.width, g.height);
       }
+      if (this.morphEase > 0.02) {
+        ctx.globalAlpha = this.morphEase;
+        ctx.drawImage(this.ambientCanvas, 0, 0, g.width, g.height);
+      }
+      ctx.globalAlpha = 1;
+    } else if (this.ambientCanvas) {
+      ctx.drawImage(this.ambientCanvas, 0, 0, g.width, g.height);
+    }
+
+    if (fabric) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      const eraseR = fabric.radius + HEX_RADIUS * 0.55;
+      const mask = ctx.createRadialGradient(fabric.x, fabric.y, 0, fabric.x, fabric.y, eraseR);
+      mask.addColorStop(0, 'rgba(0, 0, 0, 1)');
+      mask.addColorStop(0.88, 'rgba(0, 0, 0, 1)');
+      mask.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = mask;
+      ctx.beginPath();
+      ctx.arc(fabric.x, fabric.y, eraseR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     const radarRange = 420;
@@ -612,7 +930,7 @@ class HexWaveEngine {
 
       if (spot > 0.02) {
         ctx.beginPath();
-        this.traceHex(ctx, px[i], py[i], HEX_RADIUS);
+        this.traceCell(ctx, px[i], py[i], HEX_RADIUS, i);
         ctx.strokeStyle = `rgba(255, 255, 255, ${(spot * 0.105).toFixed(3)})`;
         ctx.lineWidth = 0.9;
         ctx.stroke();
@@ -620,10 +938,10 @@ class HexWaveEngine {
 
       if (radarBeam >= 0.02) {
         ctx.beginPath();
-        this.traceHex(ctx, px[i], py[i], HEX_RADIUS - 0.5);
-        ctx.fillStyle = `rgba(90, 161, 242, ${(radarBeam * 0.13).toFixed(3)})`;
+        this.traceCell(ctx, px[i], py[i], HEX_RADIUS - 0.5, i);
+        ctx.fillStyle = `rgba(${this.accentRgb}, ${(radarBeam * 0.13).toFixed(3)})`;
         ctx.fill();
-        ctx.strokeStyle = `rgba(118, 177, 244, ${(radarBeam * 0.55).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(${this.accentHoverRgb}, ${(radarBeam * 0.55).toFixed(3)})`;
         ctx.lineWidth = 1;
         ctx.stroke();
       }
@@ -631,18 +949,18 @@ class HexWaveEngine {
       if (energy >= 0.015) {
         const innerR = (HEX_RADIUS - 1.8) * (0.68 + Math.min(0.28, energy * 0.28));
         ctx.beginPath();
-        this.traceHex(ctx, px[i], py[i], innerR);
+        this.traceCell(ctx, px[i], py[i], innerR, i);
 
         if (h >= 0) {
           const fillA = Math.min(0.22, energy * 0.16);
-          ctx.fillStyle = `rgba(90, 161, 242, ${fillA.toFixed(3)})`;
+          ctx.fillStyle = `rgba(${this.accentRgb}, ${fillA.toFixed(3)})`;
           ctx.fill();
-          ctx.strokeStyle = `rgba(118, 177, 244, ${Math.min(0.58, energy * 0.48).toFixed(3)})`;
+          ctx.strokeStyle = `rgba(${this.accentHoverRgb}, ${Math.min(0.58, energy * 0.48).toFixed(3)})`;
         } else {
           const troughA = Math.min(0.16, energy * 0.11);
           ctx.fillStyle = `rgba(15, 28, 46, ${troughA.toFixed(3)})`;
           ctx.fill();
-          ctx.strokeStyle = `rgba(90, 161, 242, ${Math.min(0.32, energy * 0.24).toFixed(3)})`;
+          ctx.strokeStyle = `rgba(${this.accentRgb}, ${Math.min(0.32, energy * 0.24).toFixed(3)})`;
         }
         ctx.lineWidth = 1;
         ctx.stroke();
@@ -656,8 +974,8 @@ class HexWaveEngine {
       const ry = this.cursorY + Math.sin(leadScreen) * 320;
 
       const grad = ctx.createLinearGradient(this.cursorX, this.cursorY, rx, ry);
-      grad.addColorStop(0, 'rgba(118, 177, 244, 0.52)');
-      grad.addColorStop(1, 'rgba(90, 161, 242, 0)');
+      grad.addColorStop(0, `rgba(${this.accentHoverRgb}, 0.52)`);
+      grad.addColorStop(1, `rgba(${this.accentRgb}, 0)`);
       ctx.beginPath();
       ctx.moveTo(this.cursorX, this.cursorY);
       ctx.lineTo(rx, ry);
@@ -667,7 +985,7 @@ class HexWaveEngine {
 
       ctx.save();
       ctx.setLineDash([4, 5]);
-      ctx.strokeStyle = 'rgba(90, 161, 242, 0.24)';
+      ctx.strokeStyle = `rgba(${this.accentRgb}, 0.24)`;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(this.cursorX, this.cursorY, 118, 0, Math.PI * 2);
@@ -703,7 +1021,7 @@ class HexWaveEngine {
 
       if (stepped) {
         this.render();
-        if (peak < 0.004 && !this.waveSweep && !this.fabricRelease) {
+        if (peak < 0.004 && !this.waveSweep && !this.fabricRelease && !this.morphStart) {
           this.running = false;
           return;
         }

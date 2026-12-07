@@ -3,23 +3,31 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import '../../styles/prose.css';
 import 'katex/dist/katex.min.css';
 import { getCollection, render } from 'astro:content';
+import DomainMotif from '../../components/DomainMotif.astro';
 
 export async function getStaticPaths() {
-  const posts = await getCollection('blog');
+  const [posts, projects] = await Promise.all([
+    getCollection('blog'),
+    getCollection('projects'),
+  ]);
   const sorted = posts.sort(
     (a, b) => b.data.pubDate.getTime() - a.data.pubDate.getTime()
+  );
+  const projectByBlog = new Map(
+    projects.filter((p) => p.data.blogSlug).map((p) => [p.data.blogSlug!, p])
   );
   return sorted.map((post, index) => ({
     params: { slug: post.id },
     props: {
       post,
+      parentProject: projectByBlog.get(post.id) || null,
       prevPost: index < sorted.length - 1 ? sorted[index + 1] : null,
       nextPost: index > 0 ? sorted[index - 1] : null,
     },
   }));
 }
 
-const { post, prevPost, nextPost } = Astro.props;
+const { post, parentProject, prevPost, nextPost } = Astro.props;
 const { Content, headings, remarkPluginFrontmatter } = await render(post);
 const tocHeadings = headings.filter((h) => h.depth === 2);
 
@@ -66,13 +74,16 @@ function formatDate(date: Date) {
   type="article"
   pubDate={post.data.pubDate}
   tags={post.data.tags}
+  themeId={parentProject?.id}
+  themeColor={parentProject?.data.themeColor}
 >
   <article class="prose">
     <nav class="breadcrumb-nav" style="margin-bottom: 1.5rem;">
       <a href="/blog/">&larr; Back to all articles</a>
     </nav>
 
-    <header style="text-align: left; margin-bottom: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 1.5rem;">
+    <header class:list={[{ 'post-header-themed': Boolean(parentProject) }]} style="text-align: left; margin-bottom: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 1.5rem;">
+      {parentProject && <DomainMotif id={parentProject.id} />}
       <h1 style="font-size: 1.85rem; margin-bottom: 0.6rem; width: fit-content;" transition:name={`post-title-${post.id}`}>{post.data.title}</h1>
       <div style="display: flex; gap: 0.75rem; align-items: center; color: var(--text-dim); font-size: 0.85rem; flex-wrap: wrap;">
         <time datetime={post.data.pubDate.toISOString()}>

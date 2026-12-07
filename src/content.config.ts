@@ -22,6 +22,18 @@ const projects = defineCollection({
     icon: z.string().default('/favicon.svg'),
     repo: z.string(),
     blogSlug: z.string().optional(),
+    themeColor: z.string().optional(),
+    domainBadge: z.string().optional(),
+    programmingLanguage: z.string().optional(),
+    applicationCategory: z.string().optional(),
+    specs: z
+      .array(
+        z.object({
+          label: z.string(),
+          value: z.string(),
+        })
+      )
+      .optional(),
     tags: z.array(z.string()).default([]),
     order: z.number().default(0),
   }),

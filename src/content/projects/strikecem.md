@@ -5,6 +5,19 @@ description: "A Physical Optics radar cross-section (RCS) database generator in 
 icon: "/icons/strikecem.svg"
 repo: "https://github.com/yashwk/StrikeCEM"
 blogSlug: "physical-optics-radar-cross-section"
+themeColor: "#2dd4bf"
+domainBadge: "COMPUTATIONAL EM // PO + PTD"
+programmingLanguage: "C++20, CUDA"
+applicationCategory: "Electromagnetics Solver"
+specs:
+  - label: "Solver"
+    value: "PO + PTD Fringe"
+  - label: "Compute"
+    value: "C++20 / CUDA"
+  - label: "Database"
+    value: "HDF5 RCS Lookup"
+  - label: "Spectrum"
+    value: "High-Freq Stealth"
 tags: ["Computational Electromagnetics", "Physical Optics", "CUDA", "C++20", "HDF5", "Radar Cross Section"]
 order: 2
 ---

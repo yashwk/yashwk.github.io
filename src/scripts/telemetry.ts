@@ -51,6 +51,9 @@ interface DragMeasure {
   edgeSince?: number;
   scrollFrac?: number;
   lastScrollStepAt?: number;
+  snapX?: boolean;
+  snapY?: boolean;
+  snapEdges?: { xs: number[]; ys: number[] };
 }
 
 interface HoldChargeState {
@@ -514,6 +517,60 @@ function setRadarMode(enabled: boolean, announce = true) {
   }
 }
 
+function describeCaliperElement(el: Element): string {
+  const tag = el.tagName.toLowerCase();
+  if (el.id) return `${tag}#${el.id}`;
+  const cls = Array.from(el.classList).find(
+    (c) => !c.startsWith('is-') && c !== 'radar-ping' && c !== 'visible'
+  );
+  return cls ? `${tag}.${cls}` : tag;
+}
+
+function updateCrosshairCaliper(x: number, y: number) {
+  const caliper = document.getElementById('ch-caliper');
+  const info = document.getElementById('ch-info');
+  if (!caliper || !info) return;
+
+  const raw = document.elementFromPoint(x, y);
+  const target =
+    raw?.closest(
+      'a, button, article, .project-card, .post-item, .flow-diagram, .flow-node, pre, blockquote, table, tr, li, h1, h2, h3, h4, p, code, img, svg, header, section, footer'
+    ) || raw;
+
+  if (
+    !target ||
+    target.tagName === 'HTML' ||
+    target.tagName === 'BODY' ||
+    target.closest('#hex-wave-canvas, #crosshair-hud, #vector-ruler, #vector-select-layer, #contrail-layer, #radar-sweep')
+  ) {
+    caliper.classList.remove('active');
+    info.classList.remove('active');
+    return;
+  }
+
+  const r = target.getBoundingClientRect();
+  if (
+    r.width < 4 ||
+    r.height < 4 ||
+    (r.width > window.innerWidth * 0.96 && r.height > window.innerHeight * 0.85)
+  ) {
+    caliper.classList.remove('active');
+    info.classList.remove('active');
+    return;
+  }
+
+  caliper.style.transform = `translate3d(${r.left.toFixed(1)}px, ${r.top.toFixed(1)}px, 0)`;
+  caliper.style.width = `${r.width.toFixed(1)}px`;
+  caliper.style.height = `${r.height.toFixed(1)}px`;
+  caliper.classList.add('active');
+
+  info.textContent = `${describeCaliperElement(target)} · ${Math.round(r.width)}×${Math.round(r.height)}`;
+  const infoX = Math.min(window.innerWidth - 220, Math.max(6, r.left));
+  const infoY = r.top >= 26 ? r.top - 22 : Math.min(window.innerHeight - 24, r.bottom + 4);
+  info.style.transform = `translate3d(${infoX.toFixed(1)}px, ${infoY.toFixed(1)}px, 0)`;
+  info.classList.add('active');
+}
+
 function updateCrosshairCoords(x: number, y: number) {
   const tickX = document.getElementById('ch-tick-x');
   const tickY = document.getElementById('ch-tick-y');
@@ -527,6 +584,7 @@ function updateCrosshairCoords(x: number, y: number) {
     const clampedY = Math.min(window.innerHeight - 24, Math.max(6, y + 6));
     tickY.style.transform = `translate3d(0, ${clampedY}px, 0)`;
   }
+  updateCrosshairCaliper(x, y);
 }
 
 function setCrosshairMode(enabled: boolean, announce = true) {
@@ -535,9 +593,11 @@ function setCrosshairMode(enabled: boolean, announce = true) {
   document.documentElement.classList.toggle('crosshair-mode', enabled);
   if (enabled) {
     updateCrosshairCoords(state.radarX, state.radarY);
-    if (announce) flashToast('CROSSHAIR // LOCKED [C]');
-  } else if (announce) {
-    flashToast('CROSSHAIR // OFF');
+    if (announce) flashToast('CROSSHAIR // CALIPER [C]');
+  } else {
+    document.getElementById('ch-caliper')?.classList.remove('active');
+    document.getElementById('ch-info')?.classList.remove('active');
+    if (announce) flashToast('CROSSHAIR // OFF');
   }
 }
 
@@ -1080,13 +1140,47 @@ function fadeSelectionOverlay(state: TelemetryState) {
   }, 380);
 }
 
+const SNAP_TARGET_SELECTOR =
+  '.project-card, .post-item, .flow-diagram, .flow-node, .prose pre, .prose h1, .prose h2, .prose h3, .prose p, blockquote, .article-nav-card, main > header, main > section, footer';
+
+function collectSnapEdges(): { xs: number[]; ys: number[] } {
+  const xs = new Set<number>();
+  const ys = new Set<number>();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  document.querySelectorAll<HTMLElement>(SNAP_TARGET_SELECTOR).forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || r.bottom < -120 || r.top > vh + 120) return;
+    if (r.left >= 0 && r.left <= vw) xs.add(Math.round(r.left));
+    if (r.right >= 0 && r.right <= vw) xs.add(Math.round(r.right));
+    ys.add(Math.round(r.top));
+    ys.add(Math.round(r.bottom));
+  });
+  return { xs: Array.from(xs), ys: Array.from(ys) };
+}
+
+function snapCoordToEdge(val: number, edges: number[], tolerance = 12): { value: number; snapped: boolean } {
+  let best = val;
+  let minDiff = tolerance + 1;
+  for (const edge of edges) {
+    const diff = Math.abs(edge - val);
+    if (diff < minDiff) {
+      minDiff = diff;
+      best = edge;
+    }
+  }
+  return { value: best, snapped: minDiff <= tolerance };
+}
+
 function updateVectorRuler(
   x0: number,
   y0: number,
   x1: number,
   y1: number,
   charCount = 0,
-  mode: 'box' | 'flow' = 'box'
+  mode: 'box' | 'flow' = 'box',
+  snapX = false,
+  snapY = false
 ) {
   const svg = document.getElementById('vector-ruler');
   const box = document.getElementById('vr-box');
@@ -1094,10 +1188,31 @@ function updateVectorRuler(
   const line = document.getElementById('vr-line');
   const origin = document.getElementById('vr-origin');
   const tip = document.getElementById('vr-tip');
+  const snapXLine = document.getElementById('vr-snap-x');
+  const snapYLine = document.getElementById('vr-snap-y');
   const readout = document.getElementById('vector-readout');
   if (!svg || !line || !origin || !tip || !readout) return;
 
   svg.classList.toggle('flow-select', mode === 'flow');
+  const snapped = snapX || snapY;
+  svg.classList.toggle('is-snapped', snapped);
+  svg.classList.toggle('has-snap-x', snapX);
+  svg.classList.toggle('has-snap-y', snapY);
+  readout.classList.toggle('is-snapped', snapped);
+
+  if (snapXLine) {
+    snapXLine.setAttribute('x1', String(x1));
+    snapXLine.setAttribute('x2', String(x1));
+    snapXLine.setAttribute('y1', '0');
+    snapXLine.setAttribute('y2', String(window.innerHeight));
+  }
+  if (snapYLine) {
+    snapYLine.setAttribute('x1', '0');
+    snapYLine.setAttribute('x2', String(window.innerWidth));
+    snapYLine.setAttribute('y1', String(y1));
+    snapYLine.setAttribute('y2', String(y1));
+  }
+
   const minX = Math.min(x0, x1);
   const minY = Math.min(y0, y1);
   const w = Math.abs(x1 - x0);
@@ -1140,10 +1255,14 @@ function updateVectorRuler(
   const deg = Math.round(((Math.atan2(dy, dx) * 180) / Math.PI + 450) % 360);
   const degStr = String(deg).padStart(3, '0');
   svg.classList.toggle('has-text', charCount > 0);
-  readout.textContent =
-    charCount > 0 ? `${charCount}ch // ${dist}px · ${degStr}°` : `${dist}px // ${degStr}°`;
+  if (snapped && charCount === 0) {
+    readout.textContent = `[SNAP] ${Math.round(w)}×${Math.round(h)} // ${dist}px · ${degStr}°`;
+  } else {
+    readout.textContent =
+      charCount > 0 ? `${charCount}ch // ${dist}px · ${degStr}°` : `${dist}px // ${degStr}°`;
+  }
 
-  const left = Math.min(window.innerWidth - 190, Math.max(10, x1 + 12));
+  const left = Math.min(window.innerWidth - 220, Math.max(10, x1 + 12));
   let rawTop = y1 >= y0 ? y1 + 12 : y1 - 34;
   if (rawTop > window.innerHeight - 34) {
     rawTop = y1 - 34;
@@ -1162,7 +1281,16 @@ function syncDragVectorCapture(state: TelemetryState, drag: DragMeasure) {
       : collectVectorSelection(drag.startX, drag.startY, drag.x, drag.y);
   drag.capturedText = text;
   renderSelectionOverlay(ranges, rects, state);
-  updateVectorRuler(drag.startX, drag.startY, drag.x, drag.y, charCount, drag.mode);
+  updateVectorRuler(
+    drag.startX,
+    drag.startY,
+    drag.x,
+    drag.y,
+    charCount,
+    drag.mode,
+    Boolean(drag.snapX),
+    Boolean(drag.snapY)
+  );
 }
 
 const EDGE_TOP_ZONE = 92;
@@ -1226,6 +1354,7 @@ function ensureDragEdgeScroll(state: TelemetryState) {
       const actualDy = window.scrollY - before;
       if (actualDy !== 0) {
         drag.startY -= actualDy;
+        if (drag.snapEdges) drag.snapEdges = collectSnapEdges();
         syncDragVectorCapture(state, drag);
       }
     }
@@ -1245,8 +1374,9 @@ function clearVectorRuler(state: TelemetryState, fadeSelection = false) {
   state.drag = null;
   document.documentElement.classList.remove('vector-measuring');
   const svg = document.getElementById('vector-ruler');
-  svg?.classList.remove('visible', 'has-text', 'flow-select');
-  document.getElementById('vector-readout')?.classList.remove('visible');
+  svg?.classList.remove('visible', 'has-text', 'flow-select', 'is-snapped', 'has-snap-x', 'has-snap-y');
+  const readout = document.getElementById('vector-readout');
+  readout?.classList.remove('visible', 'is-snapped');
   if (fadeSelection) {
     fadeSelectionOverlay(state);
   } else {
@@ -1264,7 +1394,7 @@ function isVectorEligible(target: Element | null): boolean {
   if (!target) return false;
   if (target.closest('#media-lightbox') && !target.closest('#media-lightbox-stage')) return false;
   return !target.closest(
-    'button, summary, input, textarea, select, [contenteditable="true"], .copy-btn, .code-copy-btn, .flow-expand-btn, [data-flow-detail]'
+    '.lost-scope, canvas, button, summary, input, textarea, select, [contenteditable="true"], .copy-btn, .code-copy-btn, .flow-expand-btn, [data-flow-detail]'
   );
 }
 
@@ -1496,15 +1626,39 @@ function bindGlobalListeners() {
 
       if (state.drag && e.pointerId === state.drag.pointerId) {
         const drag = state.drag;
-        drag.x = e.clientX;
-        drag.y = e.clientY;
-        const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+        let nextX = e.clientX;
+        let nextY = e.clientY;
+        let sx = false;
+        let sy = false;
+        if (e.altKey && drag.mode === 'box') {
+          if (!drag.snapEdges) drag.snapEdges = collectSnapEdges();
+          const rx = snapCoordToEdge(nextX, drag.snapEdges.xs);
+          const ry = snapCoordToEdge(nextY, drag.snapEdges.ys);
+          nextX = rx.value;
+          nextY = ry.value;
+          sx = rx.snapped;
+          sy = ry.snapped;
+        }
+        drag.x = nextX;
+        drag.y = nextY;
+        drag.snapX = sx;
+        drag.snapY = sy;
+        const dist = Math.hypot(drag.x - drag.startX, drag.y - drag.startY);
         if (drag.active || dist > 6) {
           if (!drag.active) {
             drag.active = true;
             document.documentElement.classList.add('vector-measuring');
           }
-          updateVectorRuler(drag.startX, drag.startY, drag.x, drag.y, drag.capturedText.length, drag.mode);
+          updateVectorRuler(
+            drag.startX,
+            drag.startY,
+            drag.x,
+            drag.y,
+            drag.capturedText.length,
+            drag.mode,
+            sx,
+            sy
+          );
           if (!drag.raf) {
             drag.raf = requestAnimationFrame(() => {
               if (state.drag !== drag) return;
@@ -1555,7 +1709,8 @@ function bindGlobalListeners() {
         e.button === 0 &&
         !e.shiftKey &&
         isSecondPress &&
-        !target?.closest('a, button, summary, input, textarea, select, canvas, .katex-display, .copy-btn, .code-copy-btn, .flow-expand-btn')
+        isVectorEligible(target) &&
+        !target?.closest('a, .katex-display')
       ) {
         const root = getCaptureRoot();
         const hit = root ? caretAtPoint(e.clientX, e.clientY, root, true) : null;
@@ -1611,16 +1766,25 @@ function bindGlobalListeners() {
             anchorEndOffset: nearHit.offset,
           };
         } else {
+          let sx0 = e.clientX;
+          let sy0 = e.clientY;
+          let edges: { xs: number[]; ys: number[] } | undefined;
+          if (e.altKey) {
+            edges = collectSnapEdges();
+            sx0 = snapCoordToEdge(sx0, edges.xs).value;
+            sy0 = snapCoordToEdge(sy0, edges.ys).value;
+          }
           state.drag = {
             mode: 'box',
-            startX: e.clientX,
-            startY: e.clientY,
-            x: e.clientX,
-            y: e.clientY,
+            startX: sx0,
+            startY: sy0,
+            x: sx0,
+            y: sy0,
             pointerId: e.pointerId,
             active: false,
             raf: 0,
             capturedText: '',
+            snapEdges: edges,
           };
         }
       }
@@ -1819,8 +1983,17 @@ function bindGlobalListeners() {
       releaseHoldCharge(state, e.pointerId, e.clientX, e.clientY);
       const drag = state.drag;
       if (drag && drag.pointerId === e.pointerId && drag.active) {
-        drag.x = e.clientX;
-        drag.y = e.clientY;
+        if (drag.mode === 'box' && e.altKey && drag.snapEdges) {
+          const rx = snapCoordToEdge(e.clientX, drag.snapEdges.xs);
+          const ry = snapCoordToEdge(e.clientY, drag.snapEdges.ys);
+          drag.x = rx.value;
+          drag.y = ry.value;
+          drag.snapX = rx.snapped;
+          drag.snapY = ry.snapped;
+        } else {
+          drag.x = e.clientX;
+          drag.y = e.clientY;
+        }
         syncDragVectorCapture(state, drag);
         state.suppressClickUntil = performance.now() + 200;
         const captured = drag.capturedText;
@@ -1870,6 +2043,10 @@ function bindGlobalListeners() {
     const detail = (e as CustomEvent<{ percent?: number }>).detail;
     const step = detail?.percent ? Math.round(detail.percent / 25) : 1;
     playAudioTone('milestone', step);
+  });
+
+  window.addEventListener('yash:themechange', () => {
+    getHexWave()?.syncTheme();
   });
 
   window.addEventListener(
@@ -2082,10 +2259,12 @@ function bindGlobalListeners() {
 }
 
 function setupFlowDiagrams(root: ParentNode = document) {
+  const stepParam = new URLSearchParams(window.location.search).get('step');
   const diagrams = root.querySelectorAll<HTMLElement>('.flow-diagram');
   diagrams.forEach((fig) => {
     if (fig.dataset.flowBound === '1') return;
     fig.dataset.flowBound = '1';
+    const diagId = fig.dataset.flowDiagram || '';
     const readout = fig.querySelector<HTMLElement>('[data-flow-readout]');
     const items = fig.querySelectorAll<HTMLElement>('[data-flow-detail]');
     if (!readout || !items.length) return;
@@ -2097,7 +2276,17 @@ function setupFlowDiagrams(root: ParentNode = document) {
       readout.textContent = detail;
     };
 
-    items.forEach((item) => {
+    if (stepParam && diagId) {
+      const sep = stepParam.lastIndexOf(':');
+      if (sep > 0 && stepParam.slice(0, sep) === diagId) {
+        const idx = Number.parseInt(stepParam.slice(sep + 1), 10);
+        if (Number.isFinite(idx) && idx >= 1 && items[idx - 1]) {
+          activate(items[idx - 1]);
+        }
+      }
+    }
+
+    items.forEach((item, idx) => {
       item.addEventListener('mouseenter', () => activate(item), { passive: true });
       item.addEventListener('focus', () => activate(item), { passive: true });
       item.addEventListener('click', (e) => {
@@ -2105,7 +2294,18 @@ function setupFlowDiagrams(root: ParentNode = document) {
         const r = item.getBoundingClientRect();
         runHexEffect('pulse', r.left + r.width * 0.5, r.top + r.height * 0.5);
         playAudioTone('ping', 1);
-        if (item.getAttribute('href') === '#') {
+        const href = item.getAttribute('href') || '#';
+        if (diagId && href.startsWith('#')) {
+          const url = new URL(window.location.href);
+          url.searchParams.set('step', `${diagId}:${idx + 1}`);
+          if (href.length > 1) url.hash = href;
+          window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+          if (e.shiftKey && navigator.clipboard) {
+            void navigator.clipboard.writeText(url.toString()).catch(() => {});
+            flashToast(`LINK // ${diagId.toUpperCase()} STEP ${idx + 1}`);
+          }
+        }
+        if (href === '#') {
           e.preventDefault();
         }
       });
@@ -2132,7 +2332,9 @@ export function initTelemetry() {
   requestAnimationFrame(() => {
     const waveCanvas = document.getElementById('hex-wave-canvas') as HTMLCanvasElement | null;
     if (waveCanvas) {
-      getHexWave()?.mount(waveCanvas);
+      const wave = getHexWave();
+      wave?.syncTheme();
+      wave?.mount(waveCanvas);
     }
     setupCardInteractions();
     setupFlowDiagrams();

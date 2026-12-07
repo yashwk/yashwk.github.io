@@ -18,6 +18,8 @@
   --text-dim: #7e8695;
   --accent: #5aa1f2;
   --accent-hover: #76b1f4;
+  --accent-rgb: 90, 161, 242;
+  --accent-hover-rgb: 118, 177, 244;
   --accent-soft: hsla(212, 85%, 65%, 0.13);
   --accent-border: hsla(212, 85%, 65%, 0.36);
   --tag-bg: rgba(14, 16, 19, 0.72);
@@ -132,10 +134,20 @@ html.wave-ready #radar-sweep {
   z-index: -1;
   pointer-events: none;
   opacity: 0;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17.32' height='30' viewBox='0 0 17.32 30'%3E%3Cpath d='M8.66 0V5L0 10V20L8.66 25V30M8.66 5L17.32 10M17.32 20L8.66 25' fill='none' stroke='%2376b1f4' stroke-opacity='0.48' stroke-width='1.1' stroke-linecap='square'/%3E%3C/svg%3E");
-  background-size: var(--bg-pattern-size);
   -webkit-mask-image: radial-gradient(circle at var(--rx, 50%) var(--ry, 50%), transparent calc(var(--rr, 0px) - 46px), #000 var(--rr, 0px), transparent calc(var(--rr, 0px) + 46px));
   mask-image: radial-gradient(circle at var(--rx, 50%) var(--ry, 50%), transparent calc(var(--rr, 0px) - 46px), #000 var(--rr, 0px), transparent calc(var(--rr, 0px) + 46px));
+}
+
+#hex-ripple::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: var(--accent-hover);
+  opacity: 0.62;
+  -webkit-mask-image: var(--bg-pattern-image);
+  mask-image: var(--bg-pattern-image);
+  -webkit-mask-size: var(--bg-pattern-size);
+  mask-size: var(--bg-pattern-size);
 }
 
 #hex-ripple[data-mode='shockwave'] {
@@ -182,10 +194,20 @@ html.wave-ready #radar-sweep {
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.25s ease;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17.32' height='30' viewBox='0 0 17.32 30'%3E%3Cpath d='M8.66 0V5L0 10V20L8.66 25V30M8.66 5L17.32 10M17.32 20L8.66 25' fill='none' stroke='%235aa1f2' stroke-opacity='0.62' stroke-width='1.15' stroke-linecap='square'/%3E%3C/svg%3E");
-  background-size: var(--bg-pattern-size);
   -webkit-mask-image: conic-gradient(from var(--radar-angle, 0deg) at var(--radar-x, 50%) var(--radar-y, 42%), rgba(0, 0, 0, 0.96) 0deg, rgba(0, 0, 0, 0.25) 36deg, transparent 78deg);
   mask-image: conic-gradient(from var(--radar-angle, 0deg) at var(--radar-x, 50%) var(--radar-y, 42%), rgba(0, 0, 0, 0.96) 0deg, rgba(0, 0, 0, 0.25) 36deg, transparent 78deg);
+}
+
+#radar-sweep::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: var(--accent);
+  opacity: 0.72;
+  -webkit-mask-image: var(--bg-pattern-image);
+  mask-image: var(--bg-pattern-image);
+  -webkit-mask-size: var(--bg-pattern-size);
+  mask-size: var(--bg-pattern-size);
 }
 
 html.radar-mode #radar-sweep {
@@ -201,30 +223,30 @@ html.radar-mode #radar-sweep::after {
   height: 220px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  border: 1px dashed rgba(90, 161, 242, 0.24);
-  box-shadow: 0 0 0 120px rgba(90, 161, 242, 0.015), inset 0 0 36px rgba(90, 161, 242, 0.08);
+  border: 1px dashed rgba(var(--accent-rgb), 0.24);
+  box-shadow: 0 0 0 120px rgba(var(--accent-rgb), 0.015), inset 0 0 36px rgba(var(--accent-rgb), 0.08);
 }
 
 /* Custom text highlight colors */
 ::selection {
-  background-color: rgba(90, 161, 242, 0.34);
+  background-color: rgba(var(--accent-rgb), 0.34);
   color: #ffffff;
 }
 
 ::-moz-selection {
-  background-color: rgba(90, 161, 242, 0.34);
+  background-color: rgba(var(--accent-rgb), 0.34);
   color: #ffffff;
 }
 
 pre ::selection,
 code ::selection {
-  background-color: rgba(90, 161, 242, 0.38);
+  background-color: rgba(var(--accent-rgb), 0.38);
   color: #ffffff;
 }
 
 pre ::-moz-selection,
 code ::-moz-selection {
-  background-color: rgba(90, 161, 242, 0.38);
+  background-color: rgba(var(--accent-rgb), 0.38);
   color: #ffffff;
 }
 
@@ -454,6 +476,34 @@ h2::before {
 .project-card:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.project-card[data-project-theme="strikeengine"] {
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --accent-border: rgba(56, 189, 248, 0.44);
+}
+
+.project-card[data-project-theme="strikecem"] {
+  --accent: #2dd4bf;
+  --accent-hover: #5eead4;
+  --accent-soft: rgba(45, 212, 191, 0.14);
+  --accent-border: rgba(45, 212, 191, 0.44);
+}
+
+.project-card[data-project-theme="libxtm"] {
+  --accent: #f59e0b;
+  --accent-hover: #fbbf24;
+  --accent-soft: rgba(245, 158, 11, 0.14);
+  --accent-border: rgba(245, 158, 11, 0.44);
+}
+
+.project-card[data-project-theme="mosaic"] {
+  --accent: #a78bfa;
+  --accent-hover: #c4b5fd;
+  --accent-soft: rgba(167, 139, 250, 0.14);
+  --accent-border: rgba(167, 139, 250, 0.44);
 }
 
 .project-header {
@@ -1060,7 +1110,7 @@ footer {
 .prose pre.radar-ping,
 .article-nav-card.radar-ping {
   border-color: var(--accent-border) !important;
-  box-shadow: 0 0 22px -6px rgba(90, 161, 242, 0.42), inset 0 1px 0 rgba(118, 177, 244, 0.25);
+  box-shadow: 0 0 22px -6px rgba(var(--accent-rgb), 0.42), inset 0 1px 0 rgba(var(--accent-hover-rgb), 0.25);
 }
 
 /* Drag-to-measure Vector Ruler on empty background */
@@ -1073,11 +1123,11 @@ html.fabric-dragging body {
 }
 
 ::highlight(vector-capture) {
-  background-color: rgba(90, 161, 242, 0.26);
-  color: #e0f2fe;
-  text-shadow: 0 0 12px rgba(90, 161, 242, 0.45);
+  background-color: rgba(var(--accent-rgb), 0.26);
+  color: #f8fafc;
+  text-shadow: 0 0 12px rgba(var(--accent-rgb), 0.45);
   text-decoration: underline;
-  text-decoration-color: rgba(147, 197, 253, 0.68);
+  text-decoration-color: rgba(var(--accent-hover-rgb), 0.72);
   text-underline-offset: 3px;
   text-decoration-thickness: 1.5px;
 }
@@ -1093,19 +1143,19 @@ html.fabric-dragging body {
 .vs-rect {
   position: fixed;
   border-radius: 3px;
-  background: rgba(90, 161, 242, 0.08);
-  border-bottom: 1.5px solid rgba(147, 197, 253, 0.62);
-  box-shadow: 0 0 10px rgba(90, 161, 242, 0.14);
+  background: rgba(var(--accent-rgb), 0.08);
+  border-bottom: 1.5px solid rgba(var(--accent-hover-rgb), 0.62);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.14);
   opacity: 1;
   transition: opacity 0.36s ease, transform 0.36s ease;
 }
 
 .vs-rect.vs-fallback {
-  background: rgba(90, 161, 242, 0.24);
+  background: rgba(var(--accent-rgb), 0.24);
 }
 
 .vs-rect.is-fading {
-  background: rgba(90, 161, 242, 0.24);
+  background: rgba(var(--accent-rgb), 0.24);
   opacity: 0;
   transform: translateY(-1px);
 }
@@ -1131,40 +1181,66 @@ html.fabric-dragging body {
 }
 
 #vector-ruler #vr-box {
-  fill: rgba(90, 161, 242, 0.04);
-  stroke: rgba(90, 161, 242, 0.28);
+  fill: rgba(var(--accent-rgb), 0.04);
+  stroke: rgba(var(--accent-rgb), 0.28);
   stroke-width: 1;
   stroke-dasharray: 3 4;
   transition: fill 0.12s ease, stroke 0.12s ease;
 }
 
 #vector-ruler.has-text #vr-box {
-  fill: rgba(90, 161, 242, 0.068);
-  stroke: rgba(118, 177, 244, 0.46);
+  fill: rgba(var(--accent-rgb), 0.068);
+  stroke: rgba(var(--accent-hover-rgb), 0.46);
 }
 
 #vector-ruler #vr-brackets {
   fill: none;
-  stroke: #93c5fd;
+  stroke: var(--accent-hover);
   stroke-width: 1.4;
   stroke-linecap: square;
   opacity: 0.85;
 }
 
 #vector-ruler #vr-line {
-  stroke: rgba(90, 161, 242, 0.72);
+  stroke: rgba(var(--accent-rgb), 0.72);
   stroke-width: 1.25;
   stroke-dasharray: 4 4;
 }
 
 #vector-ruler #vr-origin {
-  fill: #5aa1f2;
+  fill: var(--accent);
 }
 
 #vector-ruler #vr-tip {
   fill: none;
-  stroke: #bae6fd;
+  stroke: var(--accent-hover);
   stroke-width: 1.4;
+}
+
+#vector-ruler #vr-snap-x,
+#vector-ruler #vr-snap-y {
+  display: none;
+  stroke: rgba(110, 231, 183, 0.34);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+#vector-ruler.has-snap-x #vr-snap-x,
+#vector-ruler.has-snap-y #vr-snap-y {
+  display: block;
+}
+
+#vector-ruler.is-snapped #vr-line {
+  stroke: rgba(110, 231, 183, 0.85);
+}
+
+#vector-ruler.is-snapped #vr-tip {
+  stroke: #6ee7b7;
+}
+
+#vector-readout.is-snapped {
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.45);
 }
 
 #vector-readout {
@@ -1196,7 +1272,7 @@ html.stealth-mode .post-item,
 html.stealth-mode .site-nav-header,
 html.stealth-mode footer {
   background: rgba(16, 18, 21, 0.22);
-  border-color: rgba(90, 161, 242, 0.22);
+  border-color: rgba(var(--accent-rgb), 0.22);
   color: var(--text-dim);
   transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease;
 }
@@ -1224,7 +1300,7 @@ html.crosshair-mode #crosshair-hud {
 
 #crosshair-hud .ch-line {
   position: fixed;
-  background: rgba(90, 161, 242, 0.14);
+  background: rgba(var(--accent-rgb), 0.14);
 }
 
 #crosshair-hud .ch-h {
@@ -1248,7 +1324,7 @@ html.crosshair-mode #crosshair-hud {
   font-family: var(--font-mono);
   font-size: 0.62rem;
   letter-spacing: 0.04em;
-  color: rgba(118, 177, 244, 0.65);
+  color: rgba(var(--accent-hover-rgb), 0.72);
   background: rgba(16, 18, 21, 0.72);
   padding: 0.05rem 0.25rem;
   border-radius: 2px;
@@ -1262,6 +1338,42 @@ html.crosshair-mode #crosshair-hud {
 #crosshair-hud .ch-tick-y {
   left: 4px;
   top: 0;
+}
+
+#crosshair-hud .ch-caliper {
+  position: fixed;
+  top: 0;
+  left: 0;
+  border: 1px dashed rgba(var(--accent-rgb), 0.58);
+  background: rgba(var(--accent-rgb), 0.035);
+  border-radius: 3px;
+  opacity: 0;
+  transition: opacity 0.08s ease;
+}
+
+#crosshair-hud .ch-caliper.active {
+  opacity: 1;
+}
+
+#crosshair-hud .ch-info {
+  position: fixed;
+  top: 0;
+  left: 0;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.03em;
+  color: var(--accent-hover);
+  background: rgba(16, 18, 21, 0.88);
+  border: 1px solid rgba(var(--accent-rgb), 0.36);
+  border-radius: 3px;
+  padding: 0.08rem 0.34rem;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.08s ease;
+}
+
+#crosshair-hud .ch-info.active {
+  opacity: 1;
 }
 
 /* High-Velocity Cursor Contrail [V] */
@@ -1292,7 +1404,7 @@ html.crosshair-mode #crosshair-hud {
   height: 4px;
   border-radius: 50%;
   background: var(--accent-hover);
-  box-shadow: 0 0 8px rgba(90, 161, 242, 0.6);
+  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.6);
   opacity: 0;
   will-change: transform, opacity;
 }
@@ -1316,7 +1428,7 @@ html.crosshair-mode #crosshair-hud {
 
   html.orbit-mode .project-card:hover {
     transform: translateY(-5px);
-    box-shadow: inset 0 1px 0 rgba(118, 177, 244, 0.28), 0 18px 40px -10px rgba(90, 161, 242, 0.22);
+    box-shadow: inset 0 1px 0 rgba(var(--accent-hover-rgb), 0.28), 0 18px 40px -10px rgba(var(--accent-rgb), 0.22);
   }
 }
 

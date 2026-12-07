@@ -6,6 +6,19 @@ description: A C++ aerospace simulation engine and framework for 6-DOF vehicle e
 icon: /icons/strikeengine.svg
 repo: https://github.com/yashwk/StrikeEngine
 blogSlug: aerospace-simulation-architecture-strikeengine
+themeColor: "#38bdf8"
+domainBadge: "FLIGHT DYNAMICS // 6-DOF GNC"
+programmingLanguage: "C++23, Python"
+applicationCategory: "Aerospace Simulation Engine"
+specs:
+  - label: "Dynamics"
+    value: "6-DOF / WGS-84"
+  - label: "Truth Tick"
+    value: "1 kHz (1 ms)"
+  - label: "Memory"
+    value: "SoA Contiguous"
+  - label: "Compute"
+    value: "C++23 / Vulkan 1.3"
 tags:
   - Aerospace Simulation
   - C++
